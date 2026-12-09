@@ -653,3 +653,139 @@ test('Bilibili channel formats soft-ad cards and comments cleanly for Gemini Dec
   assert.equal(commentRes.results.bili_c_1.pct, 94);
   assert.equal(commentRes.results.bili_c_2.pct, 8);
 });
+
+test('Bilibili adapter extracts BewlyCat #bewly Shadow DOM cards and flags ad/skeleton/live cards accurately', () => {
+  const biliSrc = fs.readFileSync(path.join(ROOT_DIR, 'channels/bilibili.js'), 'utf8');
+
+  function makeClassList(initial = []) {
+    const set = new Set(initial);
+    return {
+      contains: cls => set.has(cls),
+      add: cls => set.add(cls),
+      remove: cls => set.delete(cls)
+    };
+  }
+
+  function makeBewlyCard({ skeleton = false, title = '', author = '', href = '', img = '', chips = [], stats = '' }) {
+    const h3 = title
+      ? {
+          getAttribute: attr => (attr === 'title' ? title : null),
+          textContent: title
+        }
+      : null;
+    const authorEl = author ? { textContent: author } : null;
+    const statsEl = stats ? { textContent: stats } : null;
+    const chipEls = chips.map(c => ({ textContent: c }));
+    const linkEls = href
+      ? [
+          {
+            href,
+            getAttribute: attr => (attr === 'href' ? href : null)
+          }
+        ]
+      : [];
+    const imgEl = img
+      ? {
+          currentSrc: img,
+          getAttribute: attr => (attr === 'src' ? img : null),
+          addEventListener() {}
+        }
+      : null;
+
+    const card = {
+      classList: makeClassList(['video-card', 'group']),
+      dataset: {},
+      matches: sel => sel.split(',').some(s => s.trim() === '.video-card'),
+      closest: sel => (skeleton && sel === '.video-card-container--skeleton' ? {} : null),
+      querySelector: sel => {
+        if (sel.includes('h3[title]')) return h3;
+        if (sel.includes('.video-card-meta__author')) return authorEl;
+        if (sel.includes('.video-card-cover-stats__items')) return statsEl;
+        if (sel.includes('.vertical-card-cover img')) return imgEl;
+        return null;
+      },
+      querySelectorAll: sel => {
+        if (sel === '.video-card-meta__chip') return chipEls;
+        if (sel === 'a[href]') return linkEls;
+        return [];
+      }
+    };
+    return card;
+  }
+
+  const skeletonCard = makeBewlyCard({
+    skeleton: true,
+    title: 'Loading',
+    href: 'https://www.bilibili.com/video/BV1000000000/'
+  });
+  const normalCard = makeBewlyCard({
+    title: '2026苹果MacBook全系推荐指南',
+    author: '数码评测君',
+    href: 'https://www.bilibili.com/video/BV1nrxF6vEED/',
+    img: 'https://i1.hdslb.com/bfs/archive/test.jpg@672w_378h_1c',
+    chips: ['科技数码', '高赞'],
+    stats: '12.3万 · 08:12'
+  });
+  const adCard = makeBewlyCard({
+    title: '云主机首年特惠',
+    author: '推广品牌',
+    href: 'https://cm.bilibili.com/cm/api/fees/pc/sync/v2?msg=abc',
+    img: 'https://i2.hdslb.com/bfs/sycp/test.jpg',
+    chips: ['广告']
+  });
+  const liveCard = makeBewlyCard({
+    title: 'Live直播间',
+    author: '主播',
+    href: 'https://live.bilibili.com/123456'
+  });
+
+  const bewlyShadow = {
+    querySelectorAll: sel => (sel === '.video-card' ? [skeletonCard, normalCard, adCard, liveCard] : [])
+  };
+
+  let registeredAdapter = null;
+  const sandbox = {
+    location: { pathname: '/' },
+    document: {
+      title: '哔哩哔哩 (゜-゜)つロ 干杯~-bilibili',
+      querySelectorAll: () => [],
+      querySelector: sel => (sel === '#bewly' ? { shadowRoot: bewlyShadow } : null)
+    },
+    setTimeout,
+    clearTimeout,
+    URL
+  };
+  sandbox.window = sandbox;
+  sandbox.AiSlopEngine = {
+    registerChannel(adapter) {
+      registeredAdapter = adapter;
+    }
+  };
+  vm.runInNewContext(biliSrc, sandbox);
+  assert.ok(registeredAdapter);
+
+  const found = registeredAdapter.queryElements();
+  assert.equal(found.length, 3);
+
+  const pageCtx = registeredAdapter.getPageContext();
+  const chCfg = { scanFeed: true, scanComments: true };
+
+  assert.equal(registeredAdapter.extractItem(skeletonCard, pageCtx, chCfg), null);
+  assert.equal(registeredAdapter.extractItem(liveCard, pageCtx, chCfg), null);
+
+  const extractedNormal = registeredAdapter.extractItem(normalCard, pageCtx, chCfg);
+  assert.equal(extractedNormal.id, 'bili_v_BV1nrxF6vEED');
+  assert.equal(extractedNormal.bvid, 'BV1nrxF6vEED');
+  assert.equal(extractedNormal.kind, 'feed');
+  assert.equal(extractedNormal.author, '数码评测君');
+  assert.equal(extractedNormal.imageUrl, 'https://i1.hdslb.com/bfs/archive/test.jpg@672w_378h_1c');
+  assert.equal(
+    extractedNormal.detailUrl,
+    'https://api.bilibili.com/x/web-interface/view/detail?bvid=BV1nrxF6vEED'
+  );
+  assert.ok(extractedNormal.meta.includes('高赞'));
+
+  const extractedAd = registeredAdapter.extractItem(adCard, pageCtx, chCfg);
+  assert.equal(extractedAd.localVerdict.pct, 99);
+  assert.equal(extractedAd.localVerdict.provider, 'local-rule');
+});

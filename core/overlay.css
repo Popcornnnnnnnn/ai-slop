@@ -176,7 +176,7 @@
 
 /* Bilibili video feed & compact sidebar cards */
 .aislop-ch-bilibili.aislop-kind-feed .aislop-backdrop {
-  z-index: 8 !important;
+  z-index: 20 !important;
   border-radius: 8px !important;
 }
 
@@ -189,7 +189,7 @@
 .aislop-ch-bilibili.aislop-kind-feed .aislop-pill {
   top: 8px !important;
   right: 8px !important;
-  z-index: 12 !important;
+  z-index: 25 !important;
   gap: 4px !important;
   padding: 2px 8px !important;
   font-size: 11px !important;
@@ -415,7 +415,9 @@ html.aislop-privacy-blur .bili-video-card .bili-video-card__info--owner,
 html.aislop-privacy-blur .bili-video-card .bili-video-card__info--author,
 html.aislop-privacy-blur .video-page-card-small .upname,
 .aislop-privacy-blur-host #user-avatar,
-.aislop-privacy-blur-host bili-comment-user-info {
+.aislop-privacy-blur-host bili-comment-user-info,
+.aislop-privacy-blur-host .video-card-meta__author,
+.aislop-privacy-blur-host a[href*="space.bilibili.com"] {
   filter: blur(5px) !important;
   transition: filter 160ms ease !important;
 }

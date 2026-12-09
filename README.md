@@ -11,7 +11,7 @@ Bring one free **Google `gemini-decision-1`** (or TypeSafe `jev-latest`) API key
 - **Giant transparent `SLOP` rubber stamp**: Textured SVG ink filter, deterministic stamp tilt per card, zero-flicker DOM memoization, one-shot slam drop animation, and optional Web Audio stamp thump.
 - **Multimodal cover + copy scoring across 3 platforms**:
   - **Xiaohongshu**: Outer feed cards (cover + title) and level-1/2 comments.
-  - **Bilibili (B站)**: Homepage, search, and sidebar video cards (local instant detection for official `cm.bilibili.com` ads + multimodal detection for Mac/PC/tech recommendation soft ads & sponsored tags) plus Shadow DOM comment threads & pinned 蓝链 commerce links.
+  - **Bilibili (B站)**: Homepage (native layout & **BewlyCat / BewlyBewly** `#bewly` Shadow DOM), search, and sidebar video cards (local instant detection for official `cm.bilibili.com` ads + multimodal detection for Mac/PC/tech recommendation soft ads & sponsored tags) plus Shadow DOM comment threads & pinned 蓝链 commerce links.
   - **X (Twitter)**: Timeline posts with images and reply-guy comment threads.
 - **Automatic gray-zone deep recheck**: Xiaohongshu feed cards and Bilibili video cards scoring in the `30%–70%` gray zone are serially checked against their full post/video descriptions & `#tags` under strict rate limits (`1.8s–2.2s` jittered gap, `<= 10/min`, automatic 10-minute circuit breaker on verification/rate-limit signals).
 - **Live SLOP Concentration HUD & Recording Mode**: Bottom-right live ratio pill (`SLOP 浓度 xx%`) plus a one-click privacy blur toggle that masks author avatars and names during screen recordings while leaving titles and stamps sharp.
@@ -19,7 +19,7 @@ Bring one free **Google `gemini-decision-1`** (or TypeSafe `jev-latest`) API key
 
 ## Quick Install (30 Seconds)
 
-1. Download and unzip the latest release ([`slopstamp-v0.4.0.zip`](https://github.com/Popcornnnnnnnn/ai-slop/releases/latest)), or clone this repository (`Popcornnnnnnnn/ai-slop`).
+1. Download and unzip the latest release ([`slopstamp-v0.4.1.zip`](https://github.com/Popcornnnnnnnn/ai-slop/releases/latest)), or clone this repository (`Popcornnnnnnnn/ai-slop`).
 2. Open `chrome://extensions/` and enable **Developer mode** (top right).
 3. Click **Load unpacked** and select the `ai-slop` folder.
 4. Click the `SlopStamp` toolbar icon, create a free API key at [Google AI Studio](https://aistudio.google.com/apikey), paste it in, and save.

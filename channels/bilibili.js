@@ -4,6 +4,7 @@
  */
 (() => {
   const observedRoots = new WeakSet();
+  const observedScrollers = new WeakSet();
   let scheduleObserveRef = null;
   let windowScrollBound = false;
 
@@ -97,13 +98,13 @@
   }
 
   function isVideoCardEl(el) {
-    return Boolean(el && el.matches('.bili-video-card, .video-page-card-small'));
+    return Boolean(el && el.matches('.bili-video-card, .video-page-card-small, .video-card'));
   }
 
   window.AiSlopEngine.registerChannel({
     channelId: 'bilibili',
     hostClass: 'aislop-ch-bilibili',
-    selector: '.bili-video-card, .video-page-card-small',
+    selector: '.bili-video-card, .video-page-card-small, .video-card',
 
     getExtraClasses(_isAi, el) {
       return el && el.classList.contains('video-page-card-small') ? ['aislop-bili-compact'] : [];
@@ -115,6 +116,14 @@
         if (el.closest('.recommended-swipe-shim')) return;
         out.push(el);
       });
+
+      const bewlySr = document.querySelector('#bewly')?.shadowRoot;
+      if (bewlySr) {
+        bewlySr.querySelectorAll('.video-card').forEach(card => {
+          if (card.closest('.video-card-container--skeleton')) return;
+          out.push(card);
+        });
+      }
 
       const bc = document.querySelector('bili-comments');
       const bcSr = bc?.shadowRoot;
@@ -148,16 +157,35 @@
         windowScrollBound = true;
         window.addEventListener('scroll', () => scheduleObserve(), { passive: true });
       }
+
+      const bewlyHost = document.querySelector('#bewly');
+      if (bewlyHost) {
+        if (!bewlyHost.shadowRoot) {
+          setTimeout(() => scheduleObserve(), 250);
+        } else {
+          const bewlySr = bewlyHost.shadowRoot;
+          observeShadowRoot(bewlySr, scheduleObserve);
+          bewlySr
+            .querySelectorAll('main, .bewly-wrapper, [data-overlayscrollbars-viewport], .os-viewport')
+            .forEach(scroller => {
+              if (observedScrollers.has(scroller)) return;
+              observedScrollers.add(scroller);
+              scroller.addEventListener('scroll', () => scheduleObserve(), { passive: true });
+            });
+        }
+      }
+
       const bcSr = document.querySelector('bili-comments')?.shadowRoot;
-      if (!bcSr) return;
-      observeShadowRoot(bcSr, scheduleObserve);
-      bcSr.querySelectorAll('bili-comment-thread-renderer').forEach(thread => {
-        const tSr = thread.shadowRoot;
-        if (!tSr) return;
-        observeShadowRoot(tSr, scheduleObserve);
-        const rSr = tSr.querySelector('bili-comment-replies-renderer')?.shadowRoot;
-        if (rSr) observeShadowRoot(rSr, scheduleObserve);
-      });
+      if (bcSr) {
+        observeShadowRoot(bcSr, scheduleObserve);
+        bcSr.querySelectorAll('bili-comment-thread-renderer').forEach(thread => {
+          const tSr = thread.shadowRoot;
+          if (!tSr) return;
+          observeShadowRoot(tSr, scheduleObserve);
+          const rSr = tSr.querySelector('bili-comment-replies-renderer')?.shadowRoot;
+          if (rSr) observeShadowRoot(rSr, scheduleObserve);
+        });
+      }
     },
 
     getPageContext() {
@@ -182,28 +210,43 @@
     extractItem(el, _pageContext, channelCfg) {
       if (isVideoCardEl(el)) {
         if (channelCfg.scanFeed === false) return null;
-        if (el.closest('.recommended-swipe-shim')) return null;
+        if (el.closest('.recommended-swipe-shim') || el.closest('.video-card-container--skeleton')) return null;
 
+        const isBewly = el.classList.contains('video-card') && !el.classList.contains('bili-video-card');
         const isCompact = el.classList.contains('video-page-card-small');
         const titleEl = el.querySelector(
-          isCompact
-            ? '.info .title, a.title, .title'
-            : '.bili-video-card__info--tit a, .bili-video-card__info--tit'
+          isBewly
+            ? 'h3[title], h3.video-card-title, h3.keep-two-lines, h3.keep-one-line, .video-card-info h3 a, .video-card-info h3'
+            : (isCompact
+              ? '.info .title, a.title, .title'
+              : '.bili-video-card__info--tit a, .bili-video-card__info--tit')
         );
-        const title = (titleEl?.getAttribute('title') || titleEl?.textContent || '')
+        const title = (titleEl?.getAttribute?.('title') || titleEl?.textContent || '')
           .replace(/\s+/g, ' ')
           .trim();
         if (title.length < 2) return null;
 
         const authorEl = el.querySelector(
-          isCompact
-            ? '.upname .name, .upname'
-            : '.bili-video-card__info--author, .bili-video-card__info--owner'
+          isBewly
+            ? '.video-card-meta__author, a[href*="space.bilibili.com"]'
+            : (isCompact
+              ? '.upname .name, .upname'
+              : '.bili-video-card__info--author, .bili-video-card__info--owner')
         );
         const author = (authorEl?.textContent || '').replace(/\s+/g, ' ').trim();
 
-        const statsEl = el.querySelector(isCompact ? '.playinfo' : '.bili-video-card__stats');
-        const statsText = (statsEl?.textContent || '').replace(/\s+/g, ' ').trim();
+        const chips = isBewly
+          ? Array.from(el.querySelectorAll('.video-card-meta__chip'))
+              .map(c => (c.textContent || '').replace(/\s+/g, ' ').trim())
+              .filter(Boolean)
+          : [];
+        const statsEl = el.querySelector(
+          isBewly
+            ? '.video-card-cover-stats__items, .video-card-meta-row'
+            : (isCompact ? '.playinfo' : '.bili-video-card__stats')
+        );
+        const rawStatsText = (statsEl?.textContent || '').replace(/\s+/g, ' ').trim();
+        const statsText = [rawStatsText, ...chips].filter(Boolean).join(' · ');
 
         const linkEls = Array.from(el.querySelectorAll('a[href]'));
         const adHrefEl = linkEls.find(a => /cm\.bilibili\.com/i.test(a.getAttribute('href') || a.href || ''));
@@ -211,15 +254,18 @@
         const primaryHref = adHrefEl?.href || bvHrefEl?.href || linkEls[0]?.href || '';
 
         const coverImg = el.querySelector(
-          isCompact ? '.pic-box img, img' : '.bili-video-card__cover img, picture img, img'
+          isBewly
+            ? '.vertical-card-cover img, .horizontal-card-cover img, picture img, img[src*="hdslb.com"]'
+            : (isCompact ? '.pic-box img, img' : '.bili-video-card__cover img, picture img, img')
         );
         const imageUrl = normalizeImageUrl(
-          coverImg?.currentSrc || coverImg?.getAttribute('src') || coverImg?.getAttribute('data-src') || ''
+          coverImg?.currentSrc || coverImg?.getAttribute?.('src') || coverImg?.getAttribute?.('data-src') || ''
         );
         if (coverImg && !imageUrl && !el.dataset.aislopWaitedImg) {
           el.dataset.aislopWaitedImg = '1';
           coverImg.addEventListener('load', () => scheduleObserveRef?.(), { once: true });
-          setTimeout(() => scheduleObserveRef?.(), 650);
+          setTimeout(() => scheduleObserveRef?.(), 500);
+          return null;
         }
 
         const hasAdBadge = Boolean(
@@ -227,8 +273,16 @@
             '.bili-video-card__info--ad, .bili-video-card__stats--ad, .bili-video-card__info--creative-ad, .ad-icon, [class*="--ad"]'
           )
         );
+        const hasBewlyAdChip = chips.some(c => /^(广告|推广|创作推广)$/.test(c));
         const isOfficialAd =
-          Boolean(adHrefEl) || hasAdBadge || /(^|\s)广告(\s|$)/.test(statsText);
+          Boolean(adHrefEl) ||
+          hasAdBadge ||
+          hasBewlyAdChip ||
+          /(^|\s)(广告|创作推广)(\s|$)/.test(statsText);
+
+        if (!isOfficialAd && /live\.bilibili\.com/i.test(primaryHref)) {
+          return null;
+        }
 
         const bvid = extractBvidFromUrl(bvHrefEl?.href || primaryHref);
         const id = bvid ? `bili_v_${bvid}` : `bili_card_${hashText(`${author}|${title}|${primaryHref}`)}`;
