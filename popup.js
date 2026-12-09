@@ -1,0 +1,315 @@
+import {
+  detectChannelFromUrl,
+  getChannel,
+  listChannels,
+  selectVisibleChannels
+} from './core/channel-registry.js';
+import { DEFAULT_SETTINGS, normalizeSettings } from './core/decision-api.js';
+
+const els = {
+  enabled: document.getElementById('enabled'),
+  providerBtns: Array.from(document.querySelectorAll('.tab-btn')),
+  keyLabel: document.getElementById('keyLabel'),
+  keyHelpLink: document.getElementById('keyHelpLink'),
+  apiKey: document.getElementById('apiKey'),
+  modelName: document.getElementById('modelName'),
+  costHint: document.getElementById('costHint'),
+  saveBtn: document.getElementById('saveBtn'),
+  pingBtn: document.getElementById('pingBtn'),
+  pingStatus: document.getElementById('pingStatus'),
+  channelSectionTitle: document.getElementById('channelSectionTitle'),
+  channelCountTag: document.getElementById('channelCountTag'),
+  toggleAllChannelsBtn: document.getElementById('toggleAllChannelsBtn'),
+  channelList: document.getElementById('channelList'),
+  threshold: document.getElementById('threshold'),
+  thresholdVal: document.getElementById('thresholdVal'),
+  styleBtns: Array.from(document.querySelectorAll('.pill-btn')),
+  hideHumanBadge: document.getElementById('hideHumanBadge'),
+  showMeter: document.getElementById('showMeter'),
+  stampSound: document.getElementById('stampSound'),
+  privacyBlur: document.getElementById('privacyBlur'),
+  statScanned: document.getElementById('statScanned'),
+  statFlagged: document.getElementById('statFlagged'),
+  statTokens: document.getElementById('statTokens'),
+  channelStats: document.getElementById('channelStats'),
+  clearCacheBtn: document.getElementById('clearCacheBtn')
+};
+
+let currentSettings = normalizeSettings(DEFAULT_SETTINGS);
+let activeChannelId = null;
+let showAllChannels = false;
+let lastStats = null;
+
+function setStatus(text, kind = '') {
+  els.pingStatus.textContent = text;
+  els.pingStatus.className = `status-line ${kind}`.trim();
+}
+
+function updateStats(stats = {}) {
+  lastStats = stats;
+  const total = stats.total || {};
+  els.statScanned.textContent = String(total.scanned ?? 0);
+  els.statFlagged.textContent = String(total.flagged ?? 0);
+  const tok = Number(total.inputTokens ?? 0);
+  els.statTokens.textContent = tok >= 1000 ? `${(tok / 1000).toFixed(1)}k` : String(tok);
+
+  const byCh = stats.byChannel || {};
+  const visible = selectVisibleChannels(activeChannelId, showAllChannels);
+  if (!showAllChannels && activeChannelId && getChannel(activeChannelId)) {
+    const ch = visible[0];
+    const c = byCh[ch.id] || { scanned: 0, flagged: 0 };
+    els.channelStats.textContent = `${ch.shortName} 红叉/判别：${c.flagged}/${c.scanned}`;
+    return;
+  }
+  const parts = visible.map(ch => {
+    const c = byCh[ch.id] || { scanned: 0, flagged: 0 };
+    return `${ch.shortName}: ${c.flagged}/${c.scanned}`;
+  });
+  els.channelStats.textContent = `分渠道红叉/判别：${parts.join(' · ')}`;
+}
+
+function syncProviderUI() {
+  const isGemini = currentSettings.provider !== 'jev';
+  els.providerBtns.forEach(b => {
+    b.classList.toggle('active', b.dataset.provider === (isGemini ? 'gemini' : 'jev'));
+  });
+  if (isGemini) {
+    els.keyLabel.textContent = 'Google AI Studio API Key';
+    els.keyHelpLink.textContent = '创建/复制 Key ↗';
+    els.keyHelpLink.href = 'https://aistudio.google.com/apikey';
+    els.apiKey.placeholder = 'AIza...';
+    els.apiKey.value = currentSettings.apiKeyGemini || '';
+    els.modelName.value = currentSettings.modelGemini || 'gemini-decision-1';
+    els.costHint.textContent = '免费层可用 / 输出 $0';
+  } else {
+    els.keyLabel.textContent = 'TypeSafe Jev API Key';
+    els.keyHelpLink.textContent = '获取 Key ↗';
+    els.keyHelpLink.href = 'https://console.typesafe.ai/keys';
+    els.apiKey.placeholder = 'ts_...';
+    els.apiKey.value = currentSettings.apiKeyJev || '';
+    els.modelName.value = currentSettings.modelJev || 'jev-latest';
+    els.costHint.textContent = 'api.typesafe.ai';
+  }
+}
+
+function renderChannelsUI() {
+  const all = listChannels();
+  const visible = selectVisibleChannels(activeChannelId, showAllChannels);
+  const activeChannel = activeChannelId ? getChannel(activeChannelId) : null;
+
+  if (activeChannel && !showAllChannels) {
+    els.channelSectionTitle.textContent = `当前站点设置（${visible[0].shortName}）`;
+    els.channelCountTag.hidden = true;
+    els.toggleAllChannelsBtn.hidden = false;
+    els.toggleAllChannelsBtn.textContent = `全部平台 (${all.length})`;
+  } else if (activeChannel) {
+    els.channelSectionTitle.textContent = '已接入渠道（共享同一份 Key）';
+    els.channelCountTag.hidden = true;
+    els.toggleAllChannelsBtn.hidden = false;
+    els.toggleAllChannelsBtn.textContent = `仅看${activeChannel.shortName}`;
+  } else {
+    els.channelSectionTitle.textContent = '已接入渠道（共享同一份 Key）';
+    els.channelCountTag.hidden = false;
+    els.channelCountTag.textContent = `${all.length} 个平台`;
+    els.toggleAllChannelsBtn.hidden = true;
+  }
+
+  els.channelList.innerHTML = '';
+
+  for (const ch of visible) {
+    const cfg = currentSettings.channels?.[ch.id] || { enabled: true };
+    const card = document.createElement('div');
+    card.className = 'channel-item';
+    if (ch.id === activeChannelId) card.classList.add('is-current');
+    if (cfg.enabled === false) card.classList.add('disabled');
+
+    const head = document.createElement('div');
+    head.className = 'channel-head';
+
+    const nameWrap = document.createElement('div');
+    nameWrap.className = 'channel-name-wrap';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'channel-name';
+    nameEl.textContent = ch.name;
+    nameWrap.appendChild(nameEl);
+    if (ch.id === activeChannelId) {
+      const tag = document.createElement('span');
+      tag.className = 'cur-tag';
+      tag.textContent = '当前站点';
+      nameWrap.appendChild(tag);
+    }
+
+    const swLabel = document.createElement('label');
+    swLabel.className = 'switch sm';
+    const swInput = document.createElement('input');
+    swInput.type = 'checkbox';
+    swInput.checked = cfg.enabled !== false;
+    swInput.addEventListener('change', async () => {
+      currentSettings.channels[ch.id].enabled = swInput.checked;
+      card.classList.toggle('disabled', !swInput.checked);
+      await saveSettings(`${ch.shortName} 已${swInput.checked ? '开启' : '暂停'}`);
+    });
+    const swSlider = document.createElement('span');
+    swSlider.className = 'slider-toggle';
+    swLabel.appendChild(swInput);
+    swLabel.appendChild(swSlider);
+
+    head.appendChild(nameWrap);
+    head.appendChild(swLabel);
+    card.appendChild(head);
+
+    if (Array.isArray(ch.options) && ch.options.length > 0) {
+      const optsBox = document.createElement('div');
+      optsBox.className = 'channel-opts';
+      for (const opt of ch.options) {
+        const lbl = document.createElement('label');
+        lbl.className = 'check-item';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = cfg[opt.key] !== undefined ? Boolean(cfg[opt.key]) : Boolean(opt.default);
+        cb.addEventListener('change', async () => {
+          currentSettings.channels[ch.id][opt.key] = cb.checked;
+          await saveSettings(`${ch.shortName} 选项已更新`);
+        });
+        lbl.appendChild(cb);
+        lbl.appendChild(document.createTextNode(opt.label));
+        optsBox.appendChild(lbl);
+      }
+      card.appendChild(optsBox);
+    }
+
+    els.channelList.appendChild(card);
+  }
+}
+
+function syncFormFromSettings() {
+  els.enabled.checked = Boolean(currentSettings.enabled);
+  els.threshold.value = String(currentSettings.threshold || 65);
+  els.thresholdVal.textContent = `${els.threshold.value}%`;
+  els.styleBtns.forEach(b => {
+    b.classList.toggle('active', b.dataset.style === (currentSettings.overlayStyle || 'red-x'));
+  });
+  els.hideHumanBadge.checked = Boolean(currentSettings.hideHumanBadge);
+  els.showMeter.checked = currentSettings.showMeter !== false;
+  els.stampSound.checked = Boolean(currentSettings.stampSound);
+  els.privacyBlur.checked = Boolean(currentSettings.privacyBlur);
+  syncProviderUI();
+  renderChannelsUI();
+}
+
+function readInputsIntoSettings() {
+  const isGemini = currentSettings.provider !== 'jev';
+  if (isGemini) {
+    currentSettings.apiKeyGemini = els.apiKey.value.trim();
+    currentSettings.modelGemini = els.modelName.value.trim() || 'gemini-decision-1';
+  } else {
+    currentSettings.apiKeyJev = els.apiKey.value.trim();
+    currentSettings.modelJev = els.modelName.value.trim() || 'jev-latest';
+  }
+  currentSettings.enabled = els.enabled.checked;
+  currentSettings.threshold = Number(els.threshold.value) || 65;
+  currentSettings.hideHumanBadge = els.hideHumanBadge.checked;
+  currentSettings.showMeter = els.showMeter.checked;
+  currentSettings.stampSound = els.stampSound.checked;
+  currentSettings.privacyBlur = els.privacyBlur.checked;
+}
+
+async function saveSettings(note = '已保存，页面立即生效') {
+  readInputsIntoSettings();
+  const resp = await chrome.runtime.sendMessage({
+    type: 'SAVE_SETTINGS',
+    settings: currentSettings
+  });
+  if (resp?.ok) {
+    currentSettings = resp.settings;
+    if (note) setStatus(note, 'ok');
+  } else {
+    setStatus(`保存失败: ${resp?.error || 'unknown'}`, 'err');
+  }
+}
+
+els.providerBtns.forEach(btn => {
+  btn.addEventListener('click', () => {
+    readInputsIntoSettings();
+    currentSettings.provider = btn.dataset.provider === 'jev' ? 'jev' : 'gemini';
+    syncProviderUI();
+    setStatus('');
+  });
+});
+
+els.styleBtns.forEach(btn => {
+  btn.addEventListener('click', async () => {
+    currentSettings.overlayStyle = btn.dataset.style || 'red-x';
+    els.styleBtns.forEach(b => b.classList.toggle('active', b === btn));
+    await saveSettings('显示样式已切换');
+  });
+});
+
+els.threshold.addEventListener('input', () => {
+  els.thresholdVal.textContent = `${els.threshold.value}%`;
+});
+els.threshold.addEventListener('change', () => saveSettings('阈值已更新'));
+
+[els.enabled, els.hideHumanBadge, els.showMeter, els.stampSound, els.privacyBlur].forEach(el => {
+  el.addEventListener('change', () => saveSettings('设置已更新'));
+});
+
+els.saveBtn.addEventListener('click', () => saveSettings());
+
+els.pingBtn.addEventListener('click', async () => {
+  readInputsIntoSettings();
+  els.pingBtn.disabled = true;
+  setStatus('正在连接 Decisions API…');
+  try {
+    const res = await chrome.runtime.sendMessage({
+      type: 'PING_PROVIDER',
+      settings: currentSettings
+    });
+    if (res?.ok) {
+      await saveSettings('');
+      setStatus(
+        `连接成功 (${res.latencyMs}ms · ${res.model} · 输入 ${res.inputTokens} tok · 输出 ${res.outputTokens})`,
+        'ok'
+      );
+    } else {
+      setStatus(`连接失败: ${res?.error || '请检查 API Key'}`, 'err');
+    }
+  } finally {
+    els.pingBtn.disabled = false;
+  }
+});
+
+els.clearCacheBtn.addEventListener('click', async () => {
+  const resp = await chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' });
+  if (resp?.ok) {
+    updateStats(resp.stats);
+    setStatus('已清空本地缓存与统计', 'ok');
+  }
+});
+
+els.toggleAllChannelsBtn.addEventListener('click', () => {
+  showAllChannels = !showAllChannels;
+  renderChannelsUI();
+  if (lastStats) updateStats(lastStats);
+});
+
+(async () => {
+  try {
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    activeChannelId = detectChannelFromUrl(tabs?.[0]?.url || '');
+  } catch (_) {}
+
+  const resp = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
+  if (resp?.ok) {
+    currentSettings = normalizeSettings(resp.settings);
+    syncFormFromSettings();
+    updateStats(resp.stats);
+    if (resp.lastCall && !els.pingStatus.textContent.trim()) {
+      if (resp.lastCall.ok) {
+        setStatus(`最近请求: ${resp.lastCall.latencyMs}ms · ${resp.lastCall.inputTokens} tok`, 'ok');
+      } else if (resp.lastCall.error) {
+        setStatus(`最近报错: ${resp.lastCall.error}`, 'err');
+      }
+    }
+  }
+})();

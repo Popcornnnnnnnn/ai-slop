@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI-SLOP</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --card: #181b22;
+    --fg: #f4f4f5;
+    --muted: #9ca3af;
+    --border: #272b36;
+    --red: #ef4444;
+    --red-soft: rgba(239, 68, 68, 0.14);
+    --green: #22c55e;
+    --input-bg: #111319;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --fg: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.1);
+      --green: #16a34a;
+      --input-bg: #f1f5f9;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 12px;
+    width: 372px;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .brand-mark {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    background: #13151c;
+    border: 1.5px solid var(--red);
+    color: var(--red);
+    font-weight: 900;
+    font-size: 15px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .brand-title { font-size: 14px; font-weight: 800; letter-spacing: 0.03em; }
+  .brand-sub { font-size: 10px; color: var(--muted); }
+  .switch {
+    position: relative;
+    display: inline-block;
+    width: 38px;
+    height: 22px;
+    flex-shrink: 0;
+  }
+  .switch.sm { width: 32px; height: 18px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider-toggle {
+    position: absolute;
+    inset: 0;
+    cursor: pointer;
+    background: var(--border);
+    border-radius: 999px;
+    transition: 0.15s;
+  }
+  .slider-toggle::before {
+    content: "";
+    position: absolute;
+    height: 16px;
+    width: 16px;
+    left: 3px;
+    bottom: 3px;
+    background: #ffffff;
+    border-radius: 50%;
+    transition: 0.15s;
+  }
+  .switch.sm .slider-toggle::before {
+    height: 12px;
+    width: 12px;
+  }
+  .switch input:checked + .slider-toggle { background: var(--red); }
+  .switch input:checked + .slider-toggle::before { transform: translateX(16px); }
+  .switch.sm input:checked + .slider-toggle::before { transform: translateX(14px); }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+  }
+  .card-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .text-toggle-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--red);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 0;
+    cursor: pointer;
+  }
+  .text-toggle-btn:hover { text-decoration: underline; }
+  .tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .tab-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--input-bg);
+    color: var(--muted);
+    padding: 6px 8px;
+    border-radius: 7px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .tab-btn.active {
+    background: var(--red-soft);
+    color: var(--red);
+    border-color: rgba(239, 68, 68, 0.45);
+  }
+  .row-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    margin-bottom: 5px;
+  }
+  .row-label a {
+    color: var(--red);
+    text-decoration: none;
+    font-weight: 500;
+  }
+  .row-label a:hover { text-decoration: underline; }
+  input[type="password"], input[type="text"] {
+    width: 100%;
+    padding: 7px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--input-bg);
+    color: var(--fg);
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    outline: none;
+    margin-bottom: 8px;
+  }
+  input[type="password"]:focus, input[type="text"]:focus { border-color: var(--red); }
+  .btn-row { display: flex; gap: 8px; }
+  .btn {
+    flex: 1;
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--input-bg);
+    color: var(--fg);
+    border-radius: 7px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn.primary {
+    background: var(--red);
+    color: #ffffff;
+    border-color: var(--red);
+  }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .status-line {
+    margin-top: 7px;
+    font-size: 11px;
+    color: var(--muted);
+    min-height: 15px;
+    word-break: break-word;
+  }
+  .status-line.ok { color: var(--green); }
+  .status-line.err { color: var(--red); }
+
+  /* Dynamic Channel Cards */
+  .channel-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .channel-item {
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .channel-item.is-current {
+    border-color: rgba(239, 68, 68, 0.5);
+  }
+  .channel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .channel-name-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .channel-name {
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+  .cur-tag {
+    font-size: 9.5px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: var(--red-soft);
+    color: var(--red);
+    font-weight: 700;
+  }
+  .channel-opts {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .channel-item.disabled .channel-opts {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+
+  input[type="range"] { width: 100%; accent-color: var(--red); margin: 4px 0 10px; }
+  .style-pills {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .pill-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--input-bg);
+    color: var(--muted);
+    border-radius: 7px;
+    padding: 5px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .pill-btn.active {
+    background: var(--red-soft);
+    color: var(--red);
+    border-color: rgba(239, 68, 68, 0.45);
+  }
+  .check-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .check-item input { accent-color: var(--red); margin: 0; }
+  .check-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    text-align: center;
+    margin-bottom: 6px;
+  }
+  .stat-box {
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 6px 4px;
+  }
+  .stat-num {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .stat-num.red { color: var(--red); }
+  .stat-lbl { font-size: 10px; color: var(--muted); }
+  .channel-stats {
+    font-size: 10.5px;
+    color: var(--muted);
+    text-align: center;
+    margin-bottom: 8px;
+  }
+  .foot-link {
+    width: 100%;
+    appearance: none;
+    background: transparent;
+    border: 1px dashed var(--border);
+    color: var(--muted);
+    border-radius: 6px;
+    padding: 5px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .foot-link:hover { color: var(--fg); border-color: var(--muted); }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <div class="brand-mark">✕</div>
+      <div>
+        <div class="brand-title">AI-SLOP</div>
+        <div class="brand-sub">多平台评论区 & 信息流图文红叉</div>
+      </div>
+    </div>
+    <label class="switch" title="总开关">
+      <input type="checkbox" id="enabled" checked />
+      <span class="slider-toggle"></span>
+    </label>
+  </div>
+
+  <div class="card">
+    <div class="tabs">
+      <button type="button" class="tab-btn active" data-provider="gemini">Gemini Decision 1</button>
+      <button type="button" class="tab-btn" data-provider="jev">TypeSafe Jev</button>
+    </div>
+
+    <div class="row-label">
+      <span id="keyLabel">Google AI Studio API Key</span>
+      <a id="keyHelpLink" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">创建/复制 Key ↗</a>
+    </div>
+    <input type="password" id="apiKey" placeholder="AIza..." autocomplete="off" />
+    <div style="font-size:10px;color:var(--muted);margin:-4px 0 8px;">1 分钟上手：点右上角链接免费创建 Key，填入后仅存本地浏览器。</div>
+
+    <div class="row-label">
+      <span>模型名</span>
+      <span style="font-weight:400;color:var(--muted)" id="costHint">免费层可用 / 输出 $0</span>
+    </div>
+    <input type="text" id="modelName" value="gemini-decision-1" />
+
+    <div class="btn-row">
+      <button type="button" class="btn primary" id="saveBtn">保存配置</button>
+      <button type="button" class="btn" id="pingBtn">测试连接</button>
+    </div>
+    <div class="status-line" id="pingStatus"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">
+      <span id="channelSectionTitle">已接入渠道（共享同一份 Key）</span>
+      <span>
+        <span id="channelCountTag">2 个平台</span>
+        <button type="button" class="text-toggle-btn" id="toggleAllChannelsBtn" hidden></button>
+      </span>
+    </div>
+    <div class="channel-list" id="channelList"></div>
+  </div>
+
+  <div class="card">
+    <div class="row-label">
+      <span>SLOP 盖章阈值</span>
+      <span id="thresholdVal" style="font-family:ui-monospace,monospace;color:var(--red)">65%</span>
+    </div>
+    <input type="range" id="threshold" min="40" max="90" step="5" value="65" />
+
+    <div class="row-label"><span>命中后的视觉效果</span></div>
+    <div class="style-pills">
+      <button type="button" class="pill-btn active" data-style="red-x">透明 SLOP 大章</button>
+      <button type="button" class="pill-btn" data-style="stamp">SLOP 章+概率</button>
+      <button type="button" class="pill-btn" data-style="badge">仅角标</button>
+    </div>
+
+    <div class="check-stack">
+      <label class="check-item"><input type="checkbox" id="hideHumanBadge" /> 真人低分内容不显示绿色角标</label>
+      <label class="check-item"><input type="checkbox" id="showMeter" checked /> 显示页面 SLOP 浓度悬浮条</label>
+      <label class="check-item"><input type="checkbox" id="stampSound" /> 命中盖章播放「啪」音效</label>
+      <label class="check-item"><input type="checkbox" id="privacyBlur" /> 录屏打码（模糊博主头像与昵称）</label>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:0">
+    <div class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-num" id="statScanned">0</div>
+        <div class="stat-lbl">总计判别</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num red" id="statFlagged">0</div>
+        <div class="stat-lbl">总计盖 SLOP</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" id="statTokens">0</div>
+        <div class="stat-lbl">Input Tokens</div>
+      </div>
+    </div>
+    <div class="channel-stats" id="channelStats"></div>
+    <button type="button" class="foot-link" id="clearCacheBtn">清空本地缓存与统计</button>
+  </div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

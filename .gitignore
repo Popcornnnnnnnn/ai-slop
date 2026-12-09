@@ -1,0 +1,4 @@
+local-config.json
+dist/
+.DS_Store
+*.zip

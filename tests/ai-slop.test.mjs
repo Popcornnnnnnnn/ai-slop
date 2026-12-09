@@ -1,0 +1,505 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+import {
+  CHANNELS,
+  detectChannelFromUrl,
+  getChannel,
+  listChannels,
+  selectVisibleChannels
+} from '../core/channel-registry.js';
+import {
+  DEFAULT_SETTINGS,
+  FEED_BATCH_SIZE,
+  THREAD_BATCH_SIZE,
+  classifyThread,
+  mergeLocalDefaults,
+  normalizeSettings,
+  pingProvider,
+  resetApiPause
+} from '../core/decision-api.js';
+
+const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function makeJsonResponse(status, body) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    async text() {
+      return JSON.stringify(body);
+    },
+    async json() {
+      return body;
+    }
+  };
+}
+
+test('channel registry resolves hosts and defaults accurately', () => {
+  const channels = listChannels();
+  assert.ok(channels.length >= 2);
+  assert.equal(detectChannelFromUrl('https://x.com/jackluos3lpo/status/123'), 'x');
+  assert.equal(detectChannelFromUrl('https://mobile.twitter.com/home'), 'x');
+  assert.equal(detectChannelFromUrl('https://www.xiaohongshu.com/explore/6b18ca59'), 'xiaohongshu');
+  assert.equal(detectChannelFromUrl('https://xiaohongshu.com/discovery/item/123'), 'xiaohongshu');
+  assert.equal(detectChannelFromUrl('https://example.com'), null);
+
+  assert.deepEqual(selectVisibleChannels('xiaohongshu', false).map(c => c.id), ['xiaohongshu']);
+  assert.deepEqual(selectVisibleChannels('x', false).map(c => c.id), ['x']);
+  assert.deepEqual(selectVisibleChannels('xiaohongshu', true).map(c => c.id), ['x', 'xiaohongshu']);
+  assert.deepEqual(selectVisibleChannels(null, false).map(c => c.id), ['x', 'xiaohongshu']);
+
+  const defaults = normalizeSettings({});
+  assert.equal(defaults.channels.x.scanFeed, true);
+  assert.equal(defaults.channels.xiaohongshu.scanFeed, true);
+  assert.equal(defaults.channels.xiaohongshu.deepCheckGrayZone, true);
+  assert.equal(defaults.showMeter, true);
+  assert.equal(defaults.stampSound, false);
+  assert.equal(defaults.privacyBlur, false);
+
+  const visualCustom = normalizeSettings({ showMeter: false, stampSound: true, privacyBlur: true });
+  assert.equal(visualCustom.showMeter, false);
+  assert.equal(visualCustom.stampSound, true);
+  assert.equal(visualCustom.privacyBlur, true);
+
+  const enrichedStr = getChannel('xiaohongshu').formatItem(
+    {
+      kind: 'feed',
+      authorName: 'A',
+      likes: '10',
+      text: '外网爆火的AI图',
+      hasMedia: true,
+      imageData: { data: 'abc', mimeType: 'image/png' },
+      detailText: '完整正文内容',
+      tags: ['AI工具', '实测'],
+      noteType: 'normal',
+      imageCount: 2,
+      ipLocation: '上海',
+      collectCount: '20',
+      commentCount: '5'
+    },
+    'r1'
+  );
+  assert.ok(enrichedStr.includes('[外层笔记卡片·含正文复判]'));
+  assert.ok(enrichedStr.includes('标签: #AI工具 #实测'));
+  assert.ok(enrichedStr.includes('完整正文: 完整正文内容'));
+
+  const normalized = normalizeSettings({
+    threshold: 70,
+    channels: {
+      x: { enabled: true, scanFeed: true },
+      xiaohongshu: { enabled: false, scanSubComments: false }
+    }
+  });
+  assert.equal(normalized.threshold, 70);
+  assert.equal(normalized.channels.x.scanReplies, true);
+  assert.equal(normalized.channels.x.scanFeed, true);
+  assert.equal(normalized.channels.xiaohongshu.enabled, false);
+  assert.equal(normalized.channels.xiaohongshu.scanParentComments, true);
+  assert.equal(normalized.channels.xiaohongshu.scanSubComments, false);
+});
+
+test('manifest.json matches every registered channel, adapter files exist, and icons are valid PNGs', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.manifest_version, 3);
+  assert.equal(manifest.name, 'AI-SLOP');
+  assert.equal(manifest.background.type, 'module');
+  assert.ok(manifest.host_permissions.includes('https://*.xhscdn.com/*'));
+  assert.ok(manifest.host_permissions.includes('https://pbs.twimg.com/*'));
+
+  for (const ch of Object.values(CHANNELS)) {
+    const adapterRel = `channels/${ch.id}.js`;
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, adapterRel)), `missing adapter ${adapterRel}`);
+    const cs = manifest.content_scripts.find(entry => entry.js.includes(adapterRel));
+    assert.ok(cs, `missing manifest content_scripts entry for ${ch.id}`);
+    assert.deepEqual(cs.js, ['core/overlay-engine.js', adapterRel]);
+    assert.deepEqual(cs.css, ['core/overlay.css']);
+    for (const host of ch.hosts) {
+      assert.ok(
+        cs.matches.some(m => m.includes(host)),
+        `manifest matches missing host ${host} for channel ${ch.id}`
+      );
+    }
+  }
+
+  for (const size of ['16', '48', '128']) {
+    const buf = fs.readFileSync(path.join(ROOT_DIR, manifest.icons[size]));
+    assert.deepEqual(Array.from(buf.subarray(0, 8)), [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  }
+});
+
+test('gemini-decision-1 formats channel-specific prompts for both X and Xiaohongshu', async () => {
+  resetApiPause();
+  const captured = [];
+  const fakeFetch = async (url, opts) => {
+    captured.push({ url, headers: opts.headers, body: JSON.parse(opts.body) });
+    return makeJsonResponse(200, {
+      model: 'gemini-decision-1',
+      answers: {
+        r1: { type: 'noul', noul: 0.91 },
+        r1_cat: { type: 'choice', choice: 'ai_slop' },
+        r2: { type: 'noul', noul: 0.11 },
+        r2_cat: { type: 'choice', choice: 'human' }
+      },
+      usage: { total_input_tokens: 180, total_output_tokens: 0 }
+    });
+  };
+
+  const settings = normalizeSettings({ provider: 'gemini', apiKeyGemini: 'AIzaUnifiedKey' });
+
+  const xOut = await classifyThread(
+    'x',
+    [
+      { id: 'x1', handle: 'bot', displayName: 'Li', blueVerified: true, text: 'Great insight—real progress!', hasMedia: false },
+      { id: 'x2', handle: 'u2', displayName: '张三', blueVerified: false, text: '@grok 这是真的吗', hasMedia: false }
+    ],
+    { postText: '原推正文' },
+    settings,
+    fakeFetch
+  );
+  assert.ok(captured[0].body.input.includes('平台: X (Twitter)'));
+  assert.ok(captured[0].body.input.includes('蓝V: 是'));
+  assert.ok(captured[0].body.input.includes('判定标准:'));
+  assert.equal(captured[0].body.input.split(getChannel('x').promptInstructions).length - 1, 1);
+  assert.deepEqual(Object.keys(captured[0].body.questions), ['r1', 'r2']);
+  assert.equal(captured[0].body.questions.r1.type, 'noul');
+  assert.ok(!captured[0].body.questions.r1.instructions.includes(getChannel('x').promptInstructions));
+  assert.equal(xOut.results.x1.pct, 91);
+  assert.equal(xOut.results.x2.pct, 11);
+
+  const xhsOut = await classifyThread(
+    'xiaohongshu',
+    [
+      { id: 'r1', authorName: '托儿', isSubComment: true, location: '广东', text: '姐妹我也刚入同款没踩雷', hasMedia: false },
+      { id: 'r2', authorName: 'momo', isSubComment: false, location: '重庆', text: '笑死 根本没这活动', hasMedia: false }
+    ],
+    { noteTitle: '实测避雷', noteDesc: '别买这个' },
+    settings,
+    fakeFetch
+  );
+  assert.ok(captured[1].body.input.includes('平台: 小红书'));
+  assert.ok(captured[1].body.input.includes('层级: 二级回复'));
+  assert.ok(captured[1].body.input.includes('IP: 广东'));
+  assert.equal(captured[1].body.input.split(getChannel('xiaohongshu').promptInstructions).length - 1, 1);
+  assert.deepEqual(Object.keys(captured[1].body.questions), ['r1', 'r2']);
+  assert.equal(xhsOut.results.r1.pct, 91);
+  assert.equal(xhsOut.results.r2.pct, 11);
+
+  // Batch size 6 splits 8 items into 6 + 2
+  assert.equal(THREAD_BATCH_SIZE, 6);
+  const eightItems = Array.from({ length: 8 }, (_, idx) => ({
+    id: `m${idx + 1}`,
+    authorName: `用户${idx + 1}`,
+    isSubComment: false,
+    location: '上海',
+    text: `测试评论 ${idx + 1}`,
+    hasMedia: false
+  }));
+  const batchSizes = [];
+  await classifyThread(
+    'xiaohongshu',
+    eightItems,
+    null,
+    settings,
+    async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      const keys = Object.keys(body.questions);
+      batchSizes.push(keys.length);
+      const answers = {};
+      keys.forEach((k, idx) => {
+        answers[k] = { type: 'noul', noul: idx === 0 ? 0.8 : 0.1 };
+      });
+      return makeJsonResponse(200, {
+        model: 'gemini-decision-1',
+        answers,
+        usage: { total_input_tokens: 100, total_output_tokens: 0 }
+      });
+    }
+  );
+  assert.deepEqual(batchSizes, [6, 2]);
+});
+
+test('multimodal outer-feed scoring batches at 4, attaches low-res images for Gemini, and degrades cleanly on Jev and HTTP 400', async () => {
+  resetApiPause();
+  assert.equal(FEED_BATCH_SIZE, 4);
+  const sampleB64 = fs.readFileSync(path.join(ROOT_DIR, 'icons/icon16.png')).toString('base64');
+  const feedItems = Array.from({ length: 5 }, (_, idx) => ({
+    id: `xhs_feed_${idx + 1}`,
+    kind: 'feed',
+    authorName: `博主${idx + 1}`,
+    likes: `${(idx + 1) * 12}`,
+    text: idx === 0 ? '震惊！3天副业月入5万全网最全保姆级教程' : `日常随手拍记录 ${idx + 1}`,
+    hasMedia: true,
+    imageUrl: `https://sns-webpic-qc.xhscdn.com/mock_${idx + 1}.jpg`,
+    imageData: { data: sampleB64, mimeType: 'image/png' }
+  }));
+
+  const geminiRequests = [];
+  const gemOut = await classifyThread(
+    'xiaohongshu',
+    feedItems,
+    null,
+    normalizeSettings({ provider: 'gemini', apiKeyGemini: 'AIzaFeedKey' }),
+    async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      geminiRequests.push(body);
+      const answers = {};
+      Object.keys(body.questions).forEach((k, i) => {
+        answers[k] = { type: 'noul', noul: i === 0 ? 0.92 : 0.08 };
+      });
+      return makeJsonResponse(200, {
+        model: 'gemini-decision-1',
+        answers,
+        usage: { total_input_tokens: 320, total_output_tokens: 0 }
+      });
+    }
+  );
+  assert.equal(geminiRequests.length, 2);
+  assert.deepEqual(Object.keys(geminiRequests[0].questions), ['r1', 'r2', 'r3', 'r4']);
+  assert.deepEqual(Object.keys(geminiRequests[1].questions), ['ai_slop', 'category']);
+  assert.ok(Array.isArray(geminiRequests[0].input));
+  assert.ok(Array.isArray(geminiRequests[1].input));
+  const imgParts = geminiRequests[0].input.filter(p => p.type === 'image');
+  assert.equal(imgParts.length, 4);
+  assert.equal(imgParts[0].resolution, 'low');
+  assert.equal(imgParts[0].mime_type, 'image/png');
+  assert.ok(geminiRequests[0].input[0].text.includes(getChannel('xiaohongshu').feedPromptInstructions));
+  assert.equal(gemOut.results.xhs_feed_1.pct, 92);
+
+  // Jev falls back to text-only state string even if imageData is present
+  let jevStateType = null;
+  await classifyThread(
+    'x',
+    feedItems.slice(0, 2).map(it => ({ ...it, handle: 'creator', displayName: 'Creator', blueVerified: true })),
+    null,
+    normalizeSettings({ provider: 'jev', apiKeyJev: 'ts_feed' }),
+    async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      jevStateType = typeof body.state;
+      assert.ok(!body.input);
+      return makeJsonResponse(200, {
+        data: { answers: { r1: 0.85, r2: 0.12 } },
+        usage: { input_tokens: 110 }
+      });
+    }
+  );
+  assert.equal(jevStateType, 'string');
+
+  // Multimodal HTTP 400 degrades to text-only single-item fallback
+  const fallbackInputs = [];
+  const mmFallbackOut = await classifyThread(
+    'xiaohongshu',
+    feedItems.slice(0, 2),
+    null,
+    normalizeSettings({ provider: 'gemini', apiKeyGemini: 'AIzaFeedKey' }),
+    async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      fallbackInputs.push(body.input);
+      if (Array.isArray(body.input)) {
+        return makeJsonResponse(400, { error: { message: 'Input blocked image' } });
+      }
+      return makeJsonResponse(200, {
+        answers: { ai_slop: { type: 'noul', noul: 0.77 }, category: { type: 'choice', choice: 'ai_slop' } },
+        usage: { total_input_tokens: 60, total_output_tokens: 0 }
+      });
+    }
+  );
+  assert.ok(fallbackInputs.some(inp => typeof inp === 'string'));
+  assert.equal(mmFallbackOut.results.xhs_feed_1.pct, 77);
+});
+
+test('TypeSafe Jev, HTTP 400 fallback, 429 retry, and 401 key redaction work identically across channels', async () => {
+  resetApiPause();
+  const jevFetch = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    assert.equal(opts.headers.Authorization, 'Bearer ts_unified');
+    assert.equal(typeof body.state, 'string');
+    return makeJsonResponse(200, {
+      data: { answers: { r1: { probability: 0.88 }, r1_cat: 'ai_slop', r2: 0.1, r2_cat: 'human' } },
+      usage: { input_tokens: 90 }
+    });
+  };
+  const jevOut = await classifyThread(
+    'x',
+    [
+      { id: 'j1', handle: 'a', displayName: 'A', blueVerified: true, text: '确实很值', hasMedia: false },
+      { id: 'j2', handle: 'b', displayName: 'B', blueVerified: false, text: '笑死', hasMedia: false }
+    ],
+    { postText: 'test' },
+    normalizeSettings({ provider: 'jev', apiKeyJev: 'ts_unified' }),
+    jevFetch
+  );
+  assert.equal(jevOut.results.j1.pct, 88);
+
+  // HTTP 400 fallback
+  let fallbackCalls = 0;
+  const fallbackFetch = async (_url, opts) => {
+    fallbackCalls++;
+    const body = JSON.parse(opts.body);
+    if (body.questions.r2) return makeJsonResponse(400, { error: { message: 'Input blocked' } });
+    if (body.input.includes('BAD_CTX')) return makeJsonResponse(400, { error: { message: 'Input blocked' } });
+    if (body.input.includes('BAD_ITEM')) return makeJsonResponse(400, { error: { message: 'PROHIBITED' } });
+    return makeJsonResponse(200, {
+      answers: { ai_slop: { type: 'noul', noul: 0.83 }, category: { type: 'choice', choice: 'ai_slop' } },
+      usageMetadata: { inputTokenCount: 30, outputTokenCount: 0 }
+    });
+  };
+  const fbOut = await classifyThread(
+    'xiaohongshu',
+    [
+      { id: 'ok', authorName: '甲', isSubComment: false, location: '上海', text: '看完深有感触', hasMedia: false },
+      { id: 'bad', authorName: '乙', isSubComment: false, location: '北京', text: 'BAD_ITEM', hasMedia: false }
+    ],
+    { noteTitle: 'BAD_CTX', noteDesc: 'BAD_CTX' },
+    normalizeSettings({ provider: 'gemini', apiKeyGemini: 'AIzaTest' }),
+    fallbackFetch
+  );
+  assert.ok(fallbackCalls >= 4);
+  assert.equal(fbOut.results.ok.pct, 83);
+  assert.ok(fbOut.results.bad.error);
+
+  // 429 retry + 401 key protection
+  let attempts = 0;
+  const settingsSecret = normalizeSettings({ provider: 'gemini', apiKeyGemini: 'SECRET_UNIFIED_KEY' });
+  const okPing = await pingProvider(settingsSecret, async () => {
+    attempts++;
+    if (attempts === 1) return makeJsonResponse(429, { error: { message: 'Rate limited' } });
+    return makeJsonResponse(200, { answers: { ping_test: { type: 'noul', noul: 0.9 } }, usageMetadata: { inputTokenCount: 10, outputTokenCount: 0 } });
+  });
+  assert.equal(okPing.ok, true);
+  assert.equal(attempts, 2);
+
+  const badPing = await pingProvider(settingsSecret, async () => makeJsonResponse(401, { error: { message: 'Invalid key' } }));
+  assert.equal(badPing.ok, false);
+  assert.match(badPing.error, /http_401/);
+  assert.ok(!badPing.error.includes('SECRET_UNIFIED_KEY'));
+});
+
+test('mergeLocalDefaults hydrates empty keys without overwriting existing user keys and keeps local-config.json private', () => {
+  const emptyHydrate = mergeLocalDefaults(DEFAULT_SETTINGS, {
+    apiKeyGemini: 'AIzaFromLocalConfig',
+    apiKeyJev: 'ts_local'
+  });
+  assert.equal(emptyHydrate.changed, true);
+  assert.equal(emptyHydrate.settings.apiKeyGemini, 'AIzaFromLocalConfig');
+  assert.equal(emptyHydrate.settings.apiKeyJev, 'ts_local');
+
+  const keepExisting = mergeLocalDefaults(
+    { apiKeyGemini: 'AIzaUserSaved', apiKeyJev: 'ts_user' },
+    { apiKeyGemini: 'AIzaOther', apiKeyJev: 'ts_other' }
+  );
+  assert.equal(keepExisting.changed, false);
+  assert.equal(keepExisting.settings.apiKeyGemini, 'AIzaUserSaved');
+  assert.equal(keepExisting.settings.apiKeyJev, 'ts_user');
+
+  const gitignore = fs.readFileSync(path.join(ROOT_DIR, '.gitignore'), 'utf8');
+  assert.match(gitignore, /^local-config\.json$/m);
+
+  const readme = fs.readFileSync(path.join(ROOT_DIR, 'README.md'), 'utf8');
+  assert.match(readme, /local-config\.json/);
+
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.web_accessible_resources, undefined);
+  assert.ok(manifest.permissions.includes('scripting'));
+  assert.ok(manifest.host_permissions.includes('https://x.com/*'));
+
+  // Ensure no JS file under ai-slop embeds an AIza... API key literal
+  const walkJs = dir => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (ent.name !== 'tests') walkJs(p);
+      } else if (ent.name.endsWith('.js')) {
+        const src = fs.readFileSync(p, 'utf8');
+        assert.ok(!/AIza[0-9A-Za-z_-]{20,}/.test(src), `hardcoded key found in ${p}`);
+      }
+    }
+  };
+  walkJs(ROOT_DIR);
+
+  const engineSrc = fs.readFileSync(path.join(ROOT_DIR, 'core/overlay-engine.js'), 'utf8');
+  assert.match(engineSrc, /timeout_watchdog/);
+  assert.match(engineSrc, /context invalidated/);
+  assert.match(engineSrc, /AI-SLOP 已更新，请刷新当前网页生效/);
+  assert.match(engineSrc, /getComputedStyle\(el\)\.position === 'static'/);
+  assert.match(engineSrc, /adapter\.selector\s*\.split\(','\)/);
+  assert.match(engineSrc, /visibilitychange/);
+  assert.match(engineSrc, /aislopRenderKey/);
+  assert.match(engineSrc, /isOwnOverlayNode/);
+  assert.match(engineSrc, /buildSlopStampSvg/);
+  assert.ok(!/buildCrossSvg/.test(engineSrc));
+  assert.match(engineSrc, /GRAY_ZONE_MIN\s*=\s*30/);
+  assert.match(engineSrc, /GRAY_ZONE_MAX\s*=\s*70/);
+  assert.match(engineSrc, /DEEP_CHECK_MIN_GAP_MS/);
+  assert.match(engineSrc, /DEEP_CHECK_PAUSE_MS/);
+  assert.match(engineSrc, /deepRecheck:\s*true/);
+
+  const bgSrc = fs.readFileSync(path.join(ROOT_DIR, 'background.js'), 'utf8');
+  assert.match(bgSrc, /async function reinjectOpenTabs\(/);
+  assert.match(bgSrc, /chrome\.scripting\.executeScript/);
+  assert.match(bgSrc, /deepRecheck/);
+  assert.match(bgSrc, /deepChecked/);
+
+  const xhsSrc = fs.readFileSync(path.join(ROOT_DIR, 'channels/xiaohongshu.js'), 'utf8');
+  assert.match(xhsSrc, /window\.addEventListener\('scroll'/);
+  assert.match(xhsSrc, /dataset\.noteId/);
+
+  // Test parseXhsNoteDetailHtml against SSR quirks & captcha HTML
+  const sandbox = {
+    window: { AiSlopEngine: { registerChannel() {} } },
+    document: { querySelectorAll: () => [] },
+    setTimeout,
+    clearTimeout,
+    URL
+  };
+  sandbox.window = sandbox;
+  sandbox.AiSlopEngine = { registerChannel() {} };
+  vm.runInNewContext(xhsSrc, sandbox);
+  const { parseXhsNoteDetailHtml } = sandbox.AiSlopXhsParser;
+  const ssrHtml =
+    '<html><script>window.__INITIAL_STATE__={"tailMap":new Map([]),"note":{"noteDetailMap":{"abc123":{"currentTime":1,"note":{"noteId":"abc123","type":"normal","title":"测试","desc":"正文第一段\\n正文第二段","tagList":[{"name":"人工智能"},{"name":"省钱"}],"imageList":[{},{}],"ipLocation":"美国","interactInfo":{"commentCount":"3","collectedCount":"18"},"extra":undefined}}}}};</script></html>';
+  const parsed = parseXhsNoteDetailHtml(ssrHtml, 'abc123');
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.detail.detailText, '正文第一段\n正文第二段');
+  assert.deepEqual(Array.from(parsed.detail.tags), ['人工智能', '省钱']);
+  assert.equal(parsed.detail.noteType, 'normal');
+  assert.equal(parsed.detail.imageCount, 2);
+  assert.equal(parsed.detail.ipLocation, '美国');
+  assert.equal(parsed.detail.commentCount, '3');
+  assert.equal(parsed.detail.collectCount, '18');
+
+  const blocked = parseXhsNoteDetailHtml('<html><title>安全验证 - Captcha</title></html>', 'abc123');
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.blocked, true);
+
+  const cssSrc = fs.readFileSync(path.join(ROOT_DIR, 'core/overlay.css'), 'utf8');
+  assert.match(cssSrc, /\.aislop-host\.aislop-pos-rel/);
+  assert.ok(!/^\.aislop-host\s*\{/m.test(cssSrc));
+  assert.match(cssSrc, /\.aislop-kind-comment \.author-wrapper \.author/);
+  assert.match(cssSrc, /\.aislop-ch-xiaohongshu\.aislop-kind-feed/);
+  assert.match(cssSrc, /\.aislop-svg-stamp/);
+  assert.match(cssSrc, /\.style-slop-stamp/);
+  assert.ok(!/\.aislop-svg-cross/.test(cssSrc));
+  assert.match(cssSrc, /@keyframes aislop-stamp-slam/);
+  assert.match(cssSrc, /\.aislop-meter/);
+  assert.match(cssSrc, /html\.aislop-privacy-blur/);
+
+  assert.match(engineSrc, /aislop-ink-grunge/);
+  assert.match(engineSrc, /aislop-slam/);
+  assert.match(engineSrc, /playStampSound/);
+  assert.match(engineSrc, /updatePageMeter/);
+  assert.match(engineSrc, /aislop-privacy-blur/);
+
+  assert.ok(fs.existsSync(path.join(ROOT_DIR, 'LICENSE')));
+  const readmeEn = fs.readFileSync(path.join(ROOT_DIR, 'README.md'), 'utf8');
+  const readmeZh = fs.readFileSync(path.join(ROOT_DIR, 'README.zh-CN.md'), 'utf8');
+  assert.ok(readmeEn.startsWith('**English** · [简体中文](README.zh-CN.md)'));
+  assert.ok(readmeZh.startsWith('[English](README.md) · **简体中文**'));
+  assert.ok(!readmeEn.includes('/Users/') && !readmeZh.includes('/Users/'));
+
+  const popupSrc = fs.readFileSync(path.join(ROOT_DIR, 'popup.js'), 'utf8');
+  assert.match(popupSrc, /selectVisibleChannels\s*\(/);
+});
