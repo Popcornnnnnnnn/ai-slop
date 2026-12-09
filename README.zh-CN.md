@@ -16,7 +16,7 @@
 
 ## 30 秒快速安装
 
-1. 下载并解压最新 Release 包（`ai-slop-v0.3.0.zip`），或克隆本仓库。
+1. 下载并解压最新 Release 包（[`ai-slop-v0.3.0.zip`](https://github.com/Popcornnnnnnnn/ai-slop/releases/latest)），或克隆本仓库。
 2. 在 Chrome 地址栏打开 `chrome://extensions/`，开启右上角 **开发者模式**。
 3. 点击 **加载已解压的扩展程序**，选中 `ai-slop` 文件夹。
 4. 点击浏览器右上角 `AI-SLOP` 图标，前往 [Google AI Studio](https://aistudio.google.com/apikey) 免费创建并粘贴 API Key，点保存即可开始使用。
