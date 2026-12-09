@@ -58,14 +58,14 @@ function updateStats(stats = {}) {
   if (!showAllChannels && activeChannelId && getChannel(activeChannelId)) {
     const ch = visible[0];
     const c = byCh[ch.id] || { scanned: 0, flagged: 0 };
-    els.channelStats.textContent = `${ch.shortName} 红叉/判别：${c.flagged}/${c.scanned}`;
+    els.channelStats.textContent = `${ch.shortName} 盖章/判别：${c.flagged}/${c.scanned}`;
     return;
   }
   const parts = visible.map(ch => {
     const c = byCh[ch.id] || { scanned: 0, flagged: 0 };
     return `${ch.shortName}: ${c.flagged}/${c.scanned}`;
   });
-  els.channelStats.textContent = `分渠道红叉/判别：${parts.join(' · ')}`;
+  els.channelStats.textContent = `分渠道盖章/判别：${parts.join(' · ')}`;
 }
 
 function syncProviderUI() {

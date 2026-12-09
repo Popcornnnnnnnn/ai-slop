@@ -40,22 +40,34 @@ function makeJsonResponse(status, body) {
 
 test('channel registry resolves hosts and defaults accurately', () => {
   const channels = listChannels();
-  assert.ok(channels.length >= 2);
+  assert.ok(channels.length >= 3);
   assert.equal(detectChannelFromUrl('https://x.com/jackluos3lpo/status/123'), 'x');
   assert.equal(detectChannelFromUrl('https://mobile.twitter.com/home'), 'x');
   assert.equal(detectChannelFromUrl('https://www.xiaohongshu.com/explore/6b18ca59'), 'xiaohongshu');
   assert.equal(detectChannelFromUrl('https://xiaohongshu.com/discovery/item/123'), 'xiaohongshu');
+  assert.equal(detectChannelFromUrl('https://www.bilibili.com/video/BV1VYCczQEne'), 'bilibili');
+  assert.equal(detectChannelFromUrl('https://search.bilibili.com/all?keyword=Mac'), 'bilibili');
   assert.equal(detectChannelFromUrl('https://example.com'), null);
 
   assert.deepEqual(selectVisibleChannels('xiaohongshu', false).map(c => c.id), ['xiaohongshu']);
+  assert.deepEqual(selectVisibleChannels('bilibili', false).map(c => c.id), ['bilibili']);
   assert.deepEqual(selectVisibleChannels('x', false).map(c => c.id), ['x']);
-  assert.deepEqual(selectVisibleChannels('xiaohongshu', true).map(c => c.id), ['x', 'xiaohongshu']);
-  assert.deepEqual(selectVisibleChannels(null, false).map(c => c.id), ['x', 'xiaohongshu']);
+  assert.deepEqual(
+    selectVisibleChannels('xiaohongshu', true).map(c => c.id),
+    ['x', 'xiaohongshu', 'bilibili']
+  );
+  assert.deepEqual(
+    selectVisibleChannels(null, false).map(c => c.id),
+    ['x', 'xiaohongshu', 'bilibili']
+  );
 
   const defaults = normalizeSettings({});
   assert.equal(defaults.channels.x.scanFeed, true);
   assert.equal(defaults.channels.xiaohongshu.scanFeed, true);
   assert.equal(defaults.channels.xiaohongshu.deepCheckGrayZone, true);
+  assert.equal(defaults.channels.bilibili.scanFeed, true);
+  assert.equal(defaults.channels.bilibili.scanComments, true);
+  assert.equal(defaults.channels.bilibili.deepCheckGrayZone, true);
   assert.equal(defaults.showMeter, true);
   assert.equal(defaults.stampSound, false);
   assert.equal(defaults.privacyBlur, false);
@@ -111,6 +123,8 @@ test('manifest.json matches every registered channel, adapter files exist, and i
   assert.equal(manifest.background.type, 'module');
   assert.ok(manifest.host_permissions.includes('https://*.xhscdn.com/*'));
   assert.ok(manifest.host_permissions.includes('https://pbs.twimg.com/*'));
+  assert.ok(manifest.host_permissions.includes('https://*.bilibili.com/*'));
+  assert.ok(manifest.host_permissions.includes('https://*.hdslb.com/*'));
 
   for (const ch of Object.values(CHANNELS)) {
     const adapterRel = `channels/${ch.id}.js`;
@@ -447,6 +461,45 @@ test('mergeLocalDefaults hydrates empty keys without overwriting existing user k
   assert.match(bgSrc, /chrome\.scripting\.executeScript/);
   assert.match(bgSrc, /deepRecheck/);
   assert.match(bgSrc, /deepChecked/);
+  assert.match(bgSrc, /GET_OVERLAY_CSS/);
+  assert.match(bgSrc, /hdslb\.com/);
+
+  const biliSrc = fs.readFileSync(path.join(ROOT_DIR, 'channels/bilibili.js'), 'utf8');
+  assert.match(biliSrc, /parseBiliVideoDetailJson/);
+  assert.match(biliSrc, /bili-comments/);
+  assert.match(biliSrc, /localVerdict/);
+  assert.ok(!/\.__data\b/.test(biliSrc), 'bilibili adapter must not touch page JS expando __data');
+
+  const biliSandbox = {
+    window: { AiSlopEngine: { registerChannel() {} } },
+    document: { querySelectorAll: () => [] },
+    location: { pathname: '/video/BV1VYCczQEne' },
+    setTimeout,
+    clearTimeout,
+    URL
+  };
+  biliSandbox.window = biliSandbox;
+  biliSandbox.AiSlopEngine = { registerChannel() {} };
+  vm.runInNewContext(biliSrc, biliSandbox);
+  const { parseBiliVideoDetailJson } = biliSandbox.AiSlopBiliParser;
+  const biliParsed = parseBiliVideoDetailJson({
+    code: 0,
+    data: {
+      View: {
+        bvid: 'BV1VYCczQEne',
+        desc: '苹果 MacBook Pro 实测推荐与购买建议',
+        dynamic: '',
+        tname: '数码'
+      },
+      Tags: [{ tag_name: 'MacBook' }, { tag_name: '有事问千问' }]
+    }
+  });
+  assert.equal(biliParsed.ok, true);
+  assert.equal(biliParsed.detail.tname, '数码');
+  assert.deepEqual(Array.from(biliParsed.detail.tags), ['MacBook', '有事问千问']);
+  const biliBlocked = parseBiliVideoDetailJson({ code: -412, message: 'request was banned' });
+  assert.equal(biliBlocked.ok, false);
+  assert.equal(biliBlocked.blocked, true);
 
   const xhsSrc = fs.readFileSync(path.join(ROOT_DIR, 'channels/xiaohongshu.js'), 'utf8');
   assert.match(xhsSrc, /window\.addEventListener\('scroll'/);
@@ -491,12 +544,17 @@ test('mergeLocalDefaults hydrates empty keys without overwriting existing user k
   assert.match(cssSrc, /@keyframes aislop-stamp-slam/);
   assert.match(cssSrc, /\.aislop-meter/);
   assert.match(cssSrc, /html\.aislop-privacy-blur/);
+  assert.match(cssSrc, /\.aislop-ch-bilibili/);
+  assert.match(cssSrc, /\.aislop-privacy-blur-host/);
 
   assert.match(engineSrc, /aislop-ink-grunge/);
   assert.match(engineSrc, /aislop-slam/);
   assert.match(engineSrc, /playStampSound/);
   assert.match(engineSrc, /updatePageMeter/);
   assert.match(engineSrc, /aislop-privacy-blur/);
+  assert.match(engineSrc, /GET_OVERLAY_CSS/);
+  assert.match(engineSrc, /ensureShadowCss/);
+  assert.match(engineSrc, /localVerdict/);
 
   assert.ok(fs.existsSync(path.join(ROOT_DIR, 'LICENSE')));
   assert.ok(fs.existsSync(path.join(ROOT_DIR, 'PRIVACY.md')));
@@ -511,4 +569,87 @@ test('mergeLocalDefaults hydrates empty keys without overwriting existing user k
 
   const popupSrc = fs.readFileSync(path.join(ROOT_DIR, 'popup.js'), 'utf8');
   assert.match(popupSrc, /selectVisibleChannels\s*\(/);
+});
+
+test('Bilibili channel formats soft-ad cards and comments cleanly for Gemini Decision 1', async () => {
+  resetApiPause();
+  const captured = [];
+  const fakeFetch = async (_url, opts) => {
+    captured.push(JSON.parse(opts.body));
+    return makeJsonResponse(200, {
+      model: 'gemini-decision-1',
+      answers: {
+        r1: { type: 'noul', noul: 0.94 },
+        r1_cat: { type: 'choice', choice: 'ai_slop' },
+        r2: { type: 'noul', noul: 0.08 },
+        r2_cat: { type: 'choice', choice: 'human' }
+      },
+      usage: { total_input_tokens: 210, total_output_tokens: 0 }
+    });
+  };
+  const settings = normalizeSettings({ provider: 'gemini', apiKeyGemini: 'AIzaBiliTest' });
+
+  const feedRes = await classifyThread(
+    'bilibili',
+    [
+      {
+        id: 'bili_v_BV1Mac',
+        kind: 'feed',
+        author: '数码种草君',
+        meta: '8.2万',
+        text: '苹果MacBook Pro闭眼冲这3台！2026最新苹果电脑推荐',
+        desc: '点击下方链接领百亿补贴优惠券',
+        tname: '数码',
+        tags: ['MacBook推荐', '有事问千问'],
+        hasMedia: false
+      },
+      {
+        id: 'bili_v_BV1Dev',
+        kind: 'feed',
+        author: '硬核修机佬',
+        meta: '4.1万',
+        text: 'M4主板电容短路维修实录',
+        hasMedia: false
+      }
+    ],
+    { title: 'Bilibili' },
+    settings,
+    fakeFetch
+  );
+  assert.ok(captured[0].input.includes('平台: B站 (Bilibili)'));
+  assert.ok(captured[0].input.includes('[B站视频卡片·含简介标签复判]'));
+  assert.ok(captured[0].input.includes('#有事问千问'));
+  assert.ok(captured[0].input.includes('苹果 Mac/MacBook/iPhone 推荐'));
+  assert.equal(feedRes.results.bili_v_BV1Mac.pct, 94);
+
+  const commentRes = await classifyThread(
+    'bilibili',
+    [
+      {
+        id: 'bili_c_1',
+        kind: 'comment',
+        isTop: true,
+        isReply: false,
+        hasGoodsLink: false,
+        author: '数码评测UP',
+        text: '同款苹果电脑下单链接放评论区置顶了'
+      },
+      {
+        id: 'bili_c_2',
+        kind: 'comment',
+        isTop: false,
+        isReply: false,
+        hasGoodsLink: false,
+        author: '路人甲',
+        text: '防不胜防，看到3分钟发现又在恰饭'
+      }
+    ],
+    { title: '测试视频', tags: ['Mac', '评测'] },
+    settings,
+    fakeFetch
+  );
+  assert.ok(captured[1].input.includes('标记: 置顶'));
+  assert.ok(captured[1].input.includes('所属B站视频上下文'));
+  assert.equal(commentRes.results.bili_c_1.pct, 94);
+  assert.equal(commentRes.results.bili_c_2.pct, 8);
 });

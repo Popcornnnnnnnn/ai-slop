@@ -53,8 +53,45 @@
     let lastDeepFetchAt = 0;
     let audioCtx = null;
     let lastSoundAt = 0;
+    let shadowCssText = '';
+    let shadowCssPromise = null;
+    const pendingShadowRoots = new Set();
 
     const hostClass = adapter.hostClass || `aislop-ch-${adapter.channelId}`;
+
+    function injectShadowStyle(root) {
+      if (!root || !(root instanceof ShadowRoot) || !shadowCssText) return;
+      if (root.querySelector('.aislop-shadow-css')) return;
+      const style = document.createElement('style');
+      style.className = 'aislop-shadow-css';
+      style.textContent = shadowCssText;
+      root.insertBefore(style, root.firstChild);
+    }
+
+    function ensureShadowCss(root) {
+      if (!root || !(root instanceof ShadowRoot)) return;
+      if (shadowCssText) {
+        injectShadowStyle(root);
+        return;
+      }
+      pendingShadowRoots.add(root);
+      if (!shadowCssPromise) {
+        shadowCssPromise = chrome.runtime
+          .sendMessage({ type: 'GET_OVERLAY_CSS' })
+          .then(res => {
+            if (res?.ok && res.css) {
+              shadowCssText = res.css;
+              for (const pending of pendingShadowRoots) {
+                injectShadowStyle(pending);
+              }
+              pendingShadowRoots.clear();
+            }
+          })
+          .catch(() => {
+            shadowCssPromise = null;
+          });
+      }
+    }
 
     function getChannelSettings() {
       return settings.channels?.[adapter.channelId] || { enabled: true };
@@ -65,7 +102,17 @@
       return Boolean(settings.enabled && chCfg.enabled !== false);
     }
 
+    function getAllElements() {
+      if (typeof adapter.queryElements === 'function') {
+        return adapter.queryElements();
+      }
+      return Array.from(document.querySelectorAll(adapter.selector));
+    }
+
     function elementsForId(id) {
+      if (typeof adapter.queryElements === 'function') {
+        return adapter.queryElements().filter(el => el.dataset.aislopId === id);
+      }
       const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
         ? CSS.escape(id)
         : String(id).replace(/"/g, '\\"');
@@ -93,6 +140,9 @@
       if (getComputedStyle(el).position === 'static') {
         el.classList.add('aislop-pos-rel');
       }
+      if (settings.privacyBlur && isChannelActive() && el.getRootNode() instanceof ShadowRoot) {
+        el.classList.add('aislop-privacy-blur-host');
+      }
       if (typeof adapter.getExtraClasses === 'function') {
         el.classList.add(...adapter.getExtraClasses(isAi, el));
       }
@@ -107,7 +157,9 @@
         'aislop-kind-feed',
         'aislop-flagged',
         'aislop-revealed',
-        'aislop-xhs-compact'
+        'aislop-xhs-compact',
+        'aislop-bili-compact',
+        'aislop-privacy-blur-host'
       );
       delete el.dataset.aislopRenderKey;
       el.querySelectorAll(':scope > .aislop-backdrop, :scope > .aislop-pill').forEach(node => node.remove());
@@ -141,8 +193,9 @@
       return h >>> 0;
     }
 
-    function ensureInkDefs() {
-      if (document.querySelector('.aislop-svg-defs')) return;
+    function ensureInkDefs(rootNode = document) {
+      const targetRoot = rootNode instanceof ShadowRoot ? rootNode : document;
+      if (targetRoot.querySelector('.aislop-svg-defs')) return;
       const svg = document.createElementNS(SVG_NS, 'svg');
       svg.setAttribute('class', 'aislop-svg-defs');
       svg.setAttribute('aria-hidden', 'true');
@@ -172,7 +225,11 @@
       filter.appendChild(disp);
       defs.appendChild(filter);
       svg.appendChild(defs);
-      (document.body || document.documentElement).appendChild(svg);
+      if (targetRoot instanceof ShadowRoot) {
+        targetRoot.appendChild(svg);
+      } else {
+        (document.body || document.documentElement).appendChild(svg);
+      }
     }
 
     function playStampSound() {
@@ -226,6 +283,13 @@
     function syncPrivacyBlur() {
       const active = Boolean(isChannelActive() && settings.privacyBlur);
       document.documentElement.classList.toggle('aislop-privacy-blur', active);
+      if (typeof adapter.queryElements === 'function') {
+        getAllElements().forEach(el => {
+          if (el.getRootNode() instanceof ShadowRoot) {
+            el.classList.toggle('aislop-privacy-blur-host', active);
+          }
+        });
+      }
     }
 
     function updatePageMeter() {
@@ -234,7 +298,7 @@
         return;
       }
       const seen = new Map();
-      document.querySelectorAll(adapter.selector).forEach(el => {
+      getAllElements().forEach(el => {
         const id = el.dataset.aislopId;
         if (!id || seen.has(id)) return;
         const v = verdictById.get(id);
@@ -281,8 +345,8 @@
       meter.querySelector('.aislop-meter-count').textContent = `${flagged}/${total}`;
     }
 
-    function buildSlopStampSvg(id, subLabel = '') {
-      ensureInkDefs();
+    function buildSlopStampSvg(id, subLabel = '', rootNode = document) {
+      ensureInkDefs(rootNode);
       const svg = document.createElementNS(SVG_NS, 'svg');
       svg.setAttribute('class', 'aislop-svg-stamp');
       svg.setAttribute('viewBox', '0 0 340 160');
@@ -362,6 +426,7 @@
       }
 
       clearOverlay(el);
+      ensureShadowCss(el.getRootNode());
 
       if (verdict.pending) {
         applyHostClasses(el, itemKind, false);
@@ -409,7 +474,10 @@
       applyHostClasses(el, itemKind, isAi);
 
       const pill = document.createElement('div');
-      const providerTag = verdict.provider === 'jev' ? 'Jev' : 'Gemini Decision 1';
+      const providerTag =
+        verdict.provider === 'local-rule'
+          ? '本地广告规则'
+          : (verdict.provider === 'jev' ? 'Jev' : 'Gemini Decision 1');
       const recheckSuffix = verdict.rechecking ? ' · 复判中' : '';
       pill.title = `${providerTag} · AI/水军概率 ${pct}%（类别: ${verdict.category || '-'}）${verdict.deepChecked ? ' · 已结合正文复判' : ''}`;
 
@@ -428,7 +496,11 @@
           const backdrop = document.createElement('div');
           backdrop.setAttribute('aria-hidden', 'true');
           backdrop.className = 'aislop-backdrop style-slop-stamp';
-          const stampSvg = buildSlopStampSvg(id, settings.overlayStyle === 'stamp' ? `AI ${pct}%` : '');
+          const stampSvg = buildSlopStampSvg(
+            id,
+            settings.overlayStyle === 'stamp' ? `AI ${pct}%` : '',
+            el.getRootNode()
+          );
           if (!revealedIds.has(id) && !stampedOnceIds.has(id)) {
             stampedOnceIds.add(id);
             stampSvg.classList.add('aislop-slam');
@@ -526,6 +598,18 @@
       el.dataset.aislopId = item.id;
       el.dataset.aislopKind = item.kind || 'comment';
 
+      if (item.localVerdict) {
+        const hadVerdict = verdictById.has(item.id);
+        queuedMap.delete(item.id);
+        pendingIds.delete(item.id);
+        verdictById.set(item.id, item.localVerdict);
+        renderVerdict(el, item.id, item.localVerdict);
+        if (!hadVerdict) {
+          updatePageMeter();
+        }
+        return;
+      }
+
       if (verdictById.has(item.id)) {
         renderVerdict(el, item.id, verdictById.get(item.id));
         return;
@@ -545,7 +629,7 @@
     function reRenderAllVisible() {
       const chCfg = getChannelSettings();
       const pageContext = adapter.getPageContext();
-      document.querySelectorAll(adapter.selector).forEach(el => {
+      getAllElements().forEach(el => {
         const id = el.dataset.aislopId;
         if (!id) return;
         if (!isChannelActive() || !adapter.extractItem(el, pageContext, chCfg)) {
@@ -567,7 +651,7 @@
         adapter.bindExtraListeners(scheduleObserve);
       }
       const pageContext = adapter.getPageContext();
-      document.querySelectorAll(adapter.selector).forEach(el => {
+      getAllElements().forEach(el => {
         if (!el.dataset.aislopObserved) {
           el.dataset.aislopObserved = '1';
           intersectionObserver.observe(el);
@@ -689,7 +773,7 @@
       if (item?.kind !== 'feed' || !item?.detailUrl) return;
       if (getChannelSettings().deepCheckGrayZone === false) return;
       if (Date.now() < deepPausedUntil) return;
-      if (!verdict || verdict.error || verdict.deepChecked) return;
+      if (!verdict || verdict.error || verdict.deepChecked || verdict.provider === 'local-rule') return;
       if (deepAttemptedIds.has(item.id) || deepQueue.has(item.id)) return;
       const pct = Number(verdict.pct);
       if (!Number.isFinite(pct) || pct < GRAY_ZONE_MIN || pct > GRAY_ZONE_MAX) return;
@@ -845,6 +929,16 @@
       document
         .querySelectorAll('.aislop-backdrop, .aislop-pill, .aislop-notice, .aislop-meter, .aislop-svg-defs')
         .forEach(node => node.remove());
+      getAllElements().forEach(el => {
+        clearOverlay(el);
+        delete el.dataset.aislopObserved;
+        delete el.dataset.aislopId;
+        delete el.dataset.aislopKind;
+        const rn = el.getRootNode();
+        if (rn instanceof ShadowRoot) {
+          rn.querySelectorAll('.aislop-shadow-css, .aislop-svg-defs').forEach(node => node.remove());
+        }
+      });
       document.querySelectorAll('[data-aislop-observed], [data-aislop-id]').forEach(el => {
         clearOverlay(el);
         delete el.dataset.aislopObserved;
@@ -885,7 +979,8 @@
           node.classList.contains('aislop-pill') ||
           node.classList.contains('aislop-notice') ||
           node.classList.contains('aislop-meter') ||
-          node.classList.contains('aislop-svg-defs'));
+          node.classList.contains('aislop-svg-defs') ||
+          node.classList.contains('aislop-shadow-css'));
 
       mutationObserver = new MutationObserver(mutations => {
         for (const m of mutations) {

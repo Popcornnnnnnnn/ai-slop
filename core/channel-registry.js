@@ -155,6 +155,92 @@ export const CHANNELS = {
         `    评论: ${String(item.text || '(无文字)').slice(0, 500)}`
       );
     }
+  },
+
+  bilibili: {
+    id: 'bilibili',
+    name: 'B站 (Bilibili)',
+    shortName: 'B站',
+    hosts: ['bilibili.com'],
+    defaultEnabled: true,
+    options: [
+      { key: 'scanFeed', label: '扫描首页/搜索/推荐视频卡片（重点抓软广恰饭）', default: true },
+      { key: 'scanComments', label: '扫描视频评论区（置顶蓝链/托儿/回复）', default: true },
+      { key: 'deepCheckGrayZone', label: '灰区视频自动拉简介与标签复判（防隐形商单）', default: true }
+    ],
+    promptInstructions: [
+      '判断这条 B站 (Bilibili) 视频评论/回复是不是商业推广置顶蓝链、商单托儿水军（演戏吹产品/求购买链接）、抽奖引流或 AI 批量刷评（AI Slop / Shill）。',
+      '重点识别信号：',
+      '1) 评论区置顶/非置顶带货蓝链、短链跳转（b23.tv / 领券 / 下单 / 评论区置顶链接 / 抽XX）；',
+      '2) 水军托儿假装真实用户吹捧评测里的电脑/数码/品牌/软件（如“正好想买这台电脑闭眼冲了”“用了半年真香求链接”“感谢UP主推荐已下单”）且毫无真实踩坑对比；',
+      '3) 脱离视频细节的 AI 三段式总结评论或无关复制粘贴水贴/互粉话术。',
+      '重要防误伤（以下属于真实 B站用户发言，请判低分）：',
+      '1) 吐槽UP主恰饭/广告/标题党（如“防不胜防”“又恰了多少”“还以为真是干货”）、空降坐标、玩梗、弹幕体吐槽；',
+      '2) 真实硬件/购买使用反馈、挑毛病/对比缺点、具体配置报错或预算追问；',
+      '3) 纯 B站表情（如[笑哭][doge]）及简短情绪感叹。'
+    ].join('\n'),
+    promptCategories: {
+      human: '真实B站用户：吐槽恰饭/空降坐标/玩梗/真实使用缺点对比/短句追问',
+      likely_ai: '疑似托儿/半水军：空泛附和吹捧产品、无细节复述视频或疑似引导看置顶链接',
+      ai_slop: '典型商单/水军/AI Slop：带货蓝链/短链抽奖引流、演戏吹品牌产品托儿或AI套话刷评'
+    },
+    feedPromptInstructions: [
+      '判断这条 B站首页/搜索/相关推荐视频卡片（结合标题、封面图，以及复判时给出的视频简介与标签）是不是推广广告、商业软广（恰饭/种草带货）或 AI 洗稿/标题党（全抓，尤其从严拦截产品推荐软广）。',
+      '重点识别信号（命中任一条即高分）：',
+      '1) 数码/电脑/手机/外设/家电/软件/AI工具的“推荐/选购指南/必买清单/闭眼入/实测真香/品牌横评种草”（例如苹果 Mac/MacBook/iPhone 推荐、各品牌笔记本/PC/显示器/耳机/键鼠推广种草）；',
+      '2) 商业广告、官方/隐形恰饭植入、课程/App/游戏/大模型推广（特别是简介含购买链接/优惠码，或视频标签夹带与正文无关的品牌活动 tag 如“有事问千问”“阿里千问”“百亿补贴”）；',
+      '3) AI 配音洗稿、AI 生成封面/大模型热点复读机、震惊体标题党与空洞盘点（如“XX到底有多离谱”“一定要看这篇”）。',
+      '重要防误伤（以下属于非商业真实内容，请判低分）：',
+      '1) 硬核编程/工程/拆解维修/纯踩坑吐槽/新闻事件评论/生活 vlog / 鬼畜搞笑 / 游戏实况且无明显产品推广导流意图；',
+      '2) 严肃客观批评产品缺点、非带货纯开源或技术对比讨论。'
+    ].join('\n'),
+    feedPromptCategories: {
+      human: '真实非推广创作：纯技术/生活/吐槽/娱乐视频，无产品推荐与商业带货意图',
+      likely_ai: '疑似软广/标题党：强种草倾向的产品选购推荐、夸张测评噱头或轻度植入',
+      ai_slop: '典型广告/软广恰饭/AI Slop：苹果或各品牌电脑数码推广、商单带货、活动标签恰饭或AI洗稿标题党'
+    },
+    formatContext(context) {
+      if (!context) return '';
+      if (typeof context === 'string') return `所属B站视频上下文:\n${context.slice(0, 1000)}`;
+      const lines = [];
+      if (context.title) lines.push(`视频标题: ${String(context.title).slice(0, 200)}`);
+      if (context.desc) lines.push(`视频简介: ${String(context.desc).slice(0, 600)}`);
+      if (Array.isArray(context.tags) && context.tags.length > 0) {
+        lines.push(`视频标签: ${context.tags.slice(0, 12).join(' / ')}`);
+      }
+      return lines.length > 0 ? `所属B站视频上下文:\n${lines.join('\n')}` : '';
+    },
+    formatItem(item, tag) {
+      const prefix = tag ? `[${tag}] ` : '';
+      if (item.kind === 'feed') {
+        const coverLabel = item.imageData
+          ? '见下方附带封面图'
+          : (item.hasMedia ? '有(未附图像)' : '无');
+        const hasDetail = Boolean(item.desc || (Array.isArray(item.tags) && item.tags.length > 0));
+        const headerTag = hasDetail ? '[B站视频卡片·含简介标签复判]' : '[B站视频卡片]';
+        const meta = [`UP主: ${item.author || '(空)'}`, `数据: ${item.meta || '未知'}`, `封面: ${coverLabel}`];
+        const lines = [
+          `${prefix}${headerTag} ${meta.join(' | ')}`,
+          `    标题: ${String(item.text || '(无标题)').slice(0, 300)}`
+        ];
+        if (item.tname) lines.push(`    分区: ${item.tname}`);
+        if (Array.isArray(item.tags) && item.tags.length > 0) {
+          lines.push(`    标签: ${item.tags.slice(0, 15).map(t => `#${t}`).join(' ')}`);
+        }
+        if (item.desc) {
+          lines.push(`    视频简介: ${String(item.desc).slice(0, 900)}`);
+        }
+        return lines.join('\n');
+      }
+      const flags = [];
+      if (item.isTop) flags.push('置顶');
+      if (item.hasGoodsLink) flags.push('含商品/蓝链');
+      const role = item.isReply ? '二级回复' : '一级评论';
+      return (
+        `${prefix}UP/用户: ${item.author || '(空)'} | 层级: ${role}${flags.length ? ` | 标记: ${flags.join(',')}` : ''}\n` +
+        `    评论: ${String(item.text || '(无文字)').slice(0, 500)}`
+      );
+    }
   }
 };
 

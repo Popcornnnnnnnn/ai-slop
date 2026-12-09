@@ -93,7 +93,9 @@ function normalizeImageUrl(rawUrl) {
     const u = new URL(s);
     if (
       u.protocol === 'http:' &&
-      (u.hostname.endsWith('xhscdn.com') || u.hostname.endsWith('twimg.com'))
+      (u.hostname.endsWith('xhscdn.com') ||
+        u.hostname.endsWith('twimg.com') ||
+        u.hostname.endsWith('hdslb.com'))
     ) {
       u.protocol = 'https:';
     }
@@ -378,11 +380,31 @@ async function handleClassifyItems(payload) {
   return { ok: true, results, stats, lastCall };
 }
 
+let overlayCssCache = null;
+
+async function getOverlayCss() {
+  if (overlayCssCache !== null) return overlayCssCache;
+  try {
+    const res = await fetch(chrome.runtime.getURL('core/overlay.css'));
+    if (res.ok) {
+      overlayCssCache = await res.text();
+      return overlayCssCache;
+    }
+  } catch (_) {}
+  return '';
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   (async () => {
     try {
       await ensureLoaded();
       const type = message?.type;
+
+      if (type === 'GET_OVERLAY_CSS') {
+        const css = await getOverlayCss();
+        sendResponse({ ok: Boolean(css), css });
+        return;
+      }
 
       if (type === 'GET_STATE') {
         sendResponse({ ok: true, settings: cachedSettings, stats, lastCall });

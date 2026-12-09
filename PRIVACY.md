@@ -11,9 +11,9 @@ Effective date: December 9, 2026
 
 ## How Data Is Processed (BYOK Direct Requests)
 
-When enabled by the user on supported sites (`xiaohongshu.com`, `x.com`, `twitter.com`):
+When enabled by the user on supported sites (`xiaohongshu.com`, `bilibili.com`, `x.com`, `twitter.com`):
 
-1. **Visible feed/comment analysis**: The extension reads visible post text, author display snippets needed for spam classification, and downscaled post cover/media thumbnails (`<= 120 KB`, WebP/JPEG) on the active supported tab.
+1. **Visible feed/comment analysis**: The extension reads visible post/video card text, author display snippets needed for spam classification, and downscaled cover/media thumbnails (`<= 120 KB`, WebP/JPEG) on the active supported tab.
 2. **Direct user-authorized API transmission**: Those visible snippets and downscaled thumbnails are sent directly from your browser to the AI inference endpoint you select and authenticate with your own API key:
    - Google Gemini API (`https://generativelanguage.googleapis.com`), or
    - TypeSafe AI API (`https://api.typesafe.ai`).
@@ -30,5 +30,5 @@ https://github.com/Popcornnnnnnnn/ai-slop/issues
 ## 隐私声明摘要（中文）
 
 - **零开发者服务端 / 零数据回传**：SlopStamp 不设任何开发者服务器、统计埋点或账号体系，开发者不会接收、存储、出售或向第三方转让你的任何数据。
-- **BYOK 直连模型接口**：插件仅在受支持站点（小红书、`x.com` / `twitter.com`）启用时，将当前页面可见的帖文文案与压缩后的封面/配图缩略图（`<= 120 KB`）直接从本地浏览器发往你自己配置并填入 Key 的 Google Gemini API 或 TypeSafe API。
+- **BYOK 直连模型接口**：插件仅在受支持站点（小红书、B站、`x.com` / `twitter.com`）启用时，将当前页面可见的帖文/视频标题文案与压缩后的封面/配图缩略图（`<= 120 KB`）直接从本地浏览器发往你自己配置并填入 Key 的 Google Gemini API 或 TypeSafe API。
 - **纯本地存储与本地打码**：你的 API Key、配置开关、计数统计与判别缓存仅保存在本机浏览器的 `chrome.storage.local`；录屏打码仅通过本地 CSS filter 实现，可在弹窗一键清空缓存或卸载即焚。
