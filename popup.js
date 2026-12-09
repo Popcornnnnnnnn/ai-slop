@@ -32,6 +32,13 @@ const els = {
   statFlagged: document.getElementById('statFlagged'),
   statTokens: document.getElementById('statTokens'),
   channelStats: document.getElementById('channelStats'),
+  todayTokenTag: document.getElementById('todayTokenTag'),
+  statRpm: document.getElementById('statRpm'),
+  statTodayReq: document.getElementById('statTodayReq'),
+  statRateLimits: document.getElementById('statRateLimits'),
+  quotaStatus: document.getElementById('quotaStatus'),
+  usageLink: document.getElementById('usageLink'),
+  billingLink: document.getElementById('billingLink'),
   clearCacheBtn: document.getElementById('clearCacheBtn')
 };
 
@@ -39,19 +46,59 @@ let currentSettings = normalizeSettings(DEFAULT_SETTINGS);
 let activeChannelId = null;
 let showAllChannels = false;
 let lastStats = null;
+let lastQuota = null;
+let lastCallState = null;
+
+function formatTokenCount(n) {
+  const tok = Number(n ?? 0);
+  if (tok >= 1000000) return `${(tok / 1000000).toFixed(2)}M`;
+  if (tok >= 1000) return `${(tok / 1000).toFixed(1)}k`;
+  return String(tok);
+}
 
 function setStatus(text, kind = '') {
   els.pingStatus.textContent = text;
   els.pingStatus.className = `status-line ${kind}`.trim();
 }
 
-function updateStats(stats = {}) {
+function updateStats(stats = {}, quota = lastQuota, lastCall = lastCallState) {
   lastStats = stats;
+  lastQuota = quota;
+  lastCallState = lastCall;
   const total = stats.total || {};
   els.statScanned.textContent = String(total.scanned ?? 0);
   els.statFlagged.textContent = String(total.flagged ?? 0);
-  const tok = Number(total.inputTokens ?? 0);
-  els.statTokens.textContent = tok >= 1000 ? `${(tok / 1000).toFixed(1)}k` : String(tok);
+  els.statTokens.textContent = formatTokenCount(total.inputTokens);
+
+  const today = quota?.today || stats.today || {};
+  els.statRpm.textContent = String(quota?.rpm ?? 0);
+  els.statTodayReq.textContent = String(today.requests ?? 0);
+  const rl = Number(today.rateLimits ?? 0);
+  els.statRateLimits.textContent = String(rl);
+  els.statRateLimits.className = rl > 0 ? 'stat-num red' : 'stat-num';
+  els.todayTokenTag.textContent = `今日 ${formatTokenCount(today.inputTokens)} tok`;
+
+  const remainingMs = Number(quota?.rateLimitRemainingMs ?? 0);
+  const errKind = quota?.lastErrorKind || lastCall?.errorKind;
+  if (errKind === 'quota_exhausted') {
+    els.quotaStatus.textContent = '每日/账户配额已达上限：请点下方查看 AI Studio 用量与 Credits';
+    els.quotaStatus.className = 'quota-status err';
+  } else if (remainingMs > 0) {
+    els.quotaStatus.textContent = `触发频控 (429)，已自动冷却排队，约 ${Math.ceil(remainingMs / 1000)}s 后继续`;
+    els.quotaStatus.className = 'quota-status warn';
+  } else if (errKind === 'auth_error') {
+    els.quotaStatus.textContent = 'API Key 鉴权失败 (401/403)，请检查上方 Key 是否有效';
+    els.quotaStatus.className = 'quota-status err';
+  } else if (lastCall && !lastCall.ok && lastCall.error) {
+    els.quotaStatus.textContent = `最近请求异常 (${errKind || 'error'})：${lastCall.error.slice(0, 70)}`;
+    els.quotaStatus.className = 'quota-status warn';
+  } else if ((today.requests ?? 0) > 0) {
+    els.quotaStatus.textContent = `状态正常 · 全局并发≤2 / 间隔≥450ms，今日已节省并发重试`;
+    els.quotaStatus.className = 'quota-status ok';
+  } else {
+    els.quotaStatus.textContent = '状态正常 · 已启用全局并发与 429 自动排队保护';
+    els.quotaStatus.className = 'quota-status ok';
+  }
 
   const byCh = stats.byChannel || {};
   const visible = selectVisibleChannels(activeChannelId, showAllChannels);
@@ -81,6 +128,10 @@ function syncProviderUI() {
     els.apiKey.value = currentSettings.apiKeyGemini || '';
     els.modelName.value = currentSettings.modelGemini || 'gemini-decision-1';
     els.costHint.textContent = '免费层可用 / 输出 $0';
+    els.usageLink.textContent = 'AI Studio 用量 ↗';
+    els.usageLink.href = 'https://aistudio.google.com/usage';
+    els.billingLink.textContent = '账单 / Credits ↗';
+    els.billingLink.href = 'https://aistudio.google.com/billing';
   } else {
     els.keyLabel.textContent = 'TypeSafe Jev API Key';
     els.keyHelpLink.textContent = '获取 Key ↗';
@@ -89,6 +140,10 @@ function syncProviderUI() {
     els.apiKey.value = currentSettings.apiKeyJev || '';
     els.modelName.value = currentSettings.modelJev || 'jev-latest';
     els.costHint.textContent = 'api.typesafe.ai';
+    els.usageLink.textContent = 'TypeSafe 控制台 ↗';
+    els.usageLink.href = 'https://console.typesafe.ai/';
+    els.billingLink.textContent = 'TypeSafe Keys ↗';
+    els.billingLink.href = 'https://console.typesafe.ai/keys';
   }
 }
 
@@ -282,7 +337,7 @@ els.pingBtn.addEventListener('click', async () => {
 els.clearCacheBtn.addEventListener('click', async () => {
   const resp = await chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' });
   if (resp?.ok) {
-    updateStats(resp.stats);
+    updateStats(resp.stats, resp.quota, null);
     setStatus('已清空本地缓存与统计', 'ok');
   }
 });
@@ -290,8 +345,17 @@ els.clearCacheBtn.addEventListener('click', async () => {
 els.toggleAllChannelsBtn.addEventListener('click', () => {
   showAllChannels = !showAllChannels;
   renderChannelsUI();
-  if (lastStats) updateStats(lastStats);
+  if (lastStats) updateStats(lastStats, lastQuota, lastCallState);
 });
+
+async function refreshLiveStats() {
+  try {
+    const resp = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
+    if (resp?.ok) {
+      updateStats(resp.stats, resp.quota, resp.lastCall);
+    }
+  } catch (_) {}
+}
 
 (async () => {
   try {
@@ -303,7 +367,7 @@ els.toggleAllChannelsBtn.addEventListener('click', () => {
   if (resp?.ok) {
     currentSettings = normalizeSettings(resp.settings);
     syncFormFromSettings();
-    updateStats(resp.stats);
+    updateStats(resp.stats, resp.quota, resp.lastCall);
     if (resp.lastCall && !els.pingStatus.textContent.trim()) {
       if (resp.lastCall.ok) {
         setStatus(`最近请求: ${resp.lastCall.latencyMs}ms · ${resp.lastCall.inputTokens} tok`, 'ok');
@@ -312,4 +376,6 @@ els.toggleAllChannelsBtn.addEventListener('click', () => {
       }
     }
   }
+
+  setInterval(refreshLiveStats, 2500);
 })();

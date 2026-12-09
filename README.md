@@ -19,7 +19,7 @@ Bring one free **Google `gemini-decision-1`** (or TypeSafe `jev-latest`) API key
 
 ## Quick Install (30 Seconds)
 
-1. Download and unzip the latest release ([`slopstamp-v0.4.1.zip`](https://github.com/Popcornnnnnnnn/ai-slop/releases/latest)), or clone this repository (`Popcornnnnnnnn/ai-slop`).
+1. Download and unzip the latest release ([`slopstamp-v0.4.2.zip`](https://github.com/Popcornnnnnnnn/ai-slop/releases/latest)), or clone this repository (`Popcornnnnnnnn/ai-slop`).
 2. Open `chrome://extensions/` and enable **Developer mode** (top right).
 3. Click **Load unpacked** and select the `ai-slop` folder.
 4. Click the `SlopStamp` toolbar icon, create a free API key at [Google AI Studio](https://aistudio.google.com/apikey), paste it in, and save.

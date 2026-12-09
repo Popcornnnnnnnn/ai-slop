@@ -16,6 +16,7 @@ import {
   DEFAULT_SETTINGS,
   FEED_BATCH_SIZE,
   THREAD_BATCH_SIZE,
+  classifyApiError,
   classifyThread,
   mergeLocalDefaults,
   normalizeSettings,
@@ -788,4 +789,43 @@ test('Bilibili adapter extracts BewlyCat #bewly Shadow DOM cards and flags ad/sk
   const extractedAd = registeredAdapter.extractItem(adCard, pageCtx, chCfg);
   assert.equal(extractedAd.localVerdict.pct, 99);
   assert.equal(extractedAd.localVerdict.provider, 'local-rule');
+});
+
+test('classifyApiError, background pacing/telemetry, 429 auto-requeue, and popup quota monitor are wired correctly', () => {
+  const rpmErr = classifyApiError('http_429 Too many requests per minute [retryAfter=12s]');
+  assert.equal(rpmErr.kind, 'rate_limited');
+  assert.equal(rpmErr.retryAfterMs, 12000);
+
+  const dailyQuotaErr = classifyApiError(
+    'http_429 RESOURCE_EXHAUSTED: You exceeded your current quota, check your plan and billing details (per day limit)'
+  );
+  assert.equal(dailyQuotaErr.kind, 'quota_exhausted');
+  assert.ok(dailyQuotaErr.retryAfterMs >= 60000);
+
+  const authErr = classifyApiError('http_401 API key not valid');
+  assert.equal(authErr.kind, 'auth_error');
+
+  const timeoutErr = classifyApiError('timeout_watchdog');
+  assert.equal(timeoutErr.kind, 'timeout');
+
+  const bgSrc = fs.readFileSync(path.join(ROOT_DIR, 'background.js'), 'utf8');
+  assert.match(bgSrc, /MAX_CONCURRENT_API\s*=\s*2/);
+  assert.match(bgSrc, /MIN_API_GAP_MS\s*=\s*450/);
+  assert.match(bgSrc, /runPacedApiCall/);
+  assert.match(bgSrc, /getQuotaTelemetry/);
+  assert.match(bgSrc, /rate_limit_cooldown/);
+
+  const engineSrc = fs.readFileSync(path.join(ROOT_DIR, 'core/overlay-engine.js'), 'utf8');
+  assert.match(engineSrc, /MAX_INFLIGHT_BATCHES\s*=\s*2/);
+  assert.match(engineSrc, /MAX_AUTO_RETRIES\s*=\s*2/);
+  assert.match(engineSrc, /requeueForCooldown/);
+  assert.match(engineSrc, /rate_limited/);
+  assert.match(engineSrc, /quota_exhausted/);
+
+  const popupHtml = fs.readFileSync(path.join(ROOT_DIR, 'popup.html'), 'utf8');
+  assert.match(popupHtml, /id="statRpm"/);
+  assert.match(popupHtml, /id="statTodayReq"/);
+  assert.match(popupHtml, /id="statRateLimits"/);
+  assert.match(popupHtml, /https:\/\/aistudio\.google\.com\/usage/);
+  assert.match(popupHtml, /https:\/\/aistudio\.google\.com\/billing/);
 });

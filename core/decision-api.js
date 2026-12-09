@@ -243,6 +243,35 @@ export function isInputBlockedError(err) {
   return /http_400|Input blocked|sensitive|PROHIBITED|SAFETY/i.test(String(err?.message || err || ''));
 }
 
+export function classifyApiError(rawMsg) {
+  const text = String(rawMsg || '');
+  let retryAfterMs = 0;
+  const tagMatch = text.match(/\[retryAfter=(\d+)s\]/i);
+  const delayMatch = text.match(/retryDelay["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)s/i);
+  if (tagMatch) {
+    retryAfterMs = Math.max(1000, Number(tagMatch[1]) * 1000);
+  } else if (delayMatch) {
+    retryAfterMs = Math.max(1000, Math.ceil(Number(delayMatch[1])) * 1000);
+  }
+
+  if (/http_401|http_403|api_paused|invalid key|api key not valid/i.test(text)) {
+    return { kind: 'auth_error', retryAfterMs: 0 };
+  }
+  if (
+    /(http_429|resource_exhausted|rate[\s_-]*limit|too many requests|quota)/i.test(text) &&
+    /(per[\s_-]*day|daily|exceeded your current quota|billing|credit|insufficient|plan and billing|quota[\s_-]*exhausted)/i.test(text)
+  ) {
+    return { kind: 'quota_exhausted', retryAfterMs: Math.max(retryAfterMs, 60000) };
+  }
+  if (/http_429|resource_exhausted|rate[\s_-]*limit|too many requests|rate_limit_cooldown/i.test(text)) {
+    return { kind: 'rate_limited', retryAfterMs: retryAfterMs || 8000 };
+  }
+  if (/AbortError|timeout_watchdog|timed out|\babort/i.test(text)) {
+    return { kind: 'timeout', retryAfterMs: 3000 };
+  }
+  return { kind: 'other', retryAfterMs: 0 };
+}
+
 async function readApiError(res) {
   const raw = await res.text().catch(() => '');
   try {
@@ -297,7 +326,19 @@ export async function postDecision(inputPayload, questions, settings, fetchImpl 
           continue;
         }
         const detail = await readApiError(res);
-        throw new Error(`http_${res.status} ${detail}`);
+        let retryTag = '';
+        const hdrRetry = res.headers?.get?.('retry-after');
+        const hdrSec = Number(hdrRetry);
+        if (Number.isFinite(hdrSec) && hdrSec > 0) {
+          retryTag = ` [retryAfter=${Math.ceil(hdrSec)}s]`;
+        } else {
+          const dm = detail.match(/retryDelay["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)s/i)
+            || detail.match(/retry in (\d+(?:\.\d+)?)s/i);
+          if (dm) {
+            retryTag = ` [retryAfter=${Math.ceil(Number(dm[1]))}s]`;
+          }
+        }
+        throw new Error(`http_${res.status} ${detail}${retryTag}`);
       }
       if (!res.ok) {
         const detail = await readApiError(res);

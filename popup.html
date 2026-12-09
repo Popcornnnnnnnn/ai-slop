@@ -333,6 +333,48 @@
     cursor: pointer;
   }
   .foot-link:hover { color: var(--fg); border-color: var(--muted); }
+  .quota-box {
+    margin: 8px 0;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border);
+  }
+  .quota-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .quota-status {
+    font-size: 10.5px;
+    color: var(--muted);
+    margin-bottom: 6px;
+    line-height: 1.4;
+    word-break: break-word;
+  }
+  .quota-status.ok { color: var(--green); }
+  .quota-status.warn { color: #f59e0b; }
+  .quota-status.err { color: var(--red); }
+  .quota-links {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .quota-link {
+    display: block;
+    text-align: center;
+    text-decoration: none;
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+    color: var(--fg);
+    border-radius: 6px;
+    padding: 4px 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .quota-link:hover { border-color: var(--red); color: var(--red); }
 </style>
 </head>
 <body>
@@ -425,6 +467,31 @@
       </div>
     </div>
     <div class="channel-stats" id="channelStats"></div>
+    <div class="quota-box">
+      <div class="quota-head">
+        <span>用量与额度监控</span>
+        <span id="todayTokenTag" style="font-weight:500;font-family:ui-monospace,monospace;">今日 0 tok</span>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-num" id="statRpm">0</div>
+          <div class="stat-lbl">近1分钟 RPM</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-num" id="statTodayReq">0</div>
+          <div class="stat-lbl">今日请求</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-num" id="statRateLimits">0</div>
+          <div class="stat-lbl">今日 429</div>
+        </div>
+      </div>
+      <div class="quota-status ok" id="quotaStatus">状态正常 · 已启用全局并发与频控保护</div>
+      <div class="quota-links">
+        <a class="quota-link" id="usageLink" href="https://aistudio.google.com/usage" target="_blank" rel="noreferrer">AI Studio 用量 ↗</a>
+        <a class="quota-link" id="billingLink" href="https://aistudio.google.com/billing" target="_blank" rel="noreferrer">账单 / Credits ↗</a>
+      </div>
+    </div>
     <button type="button" class="foot-link" id="clearCacheBtn">清空本地缓存与统计</button>
   </div>
 

@@ -7,9 +7,11 @@
 
   const COMMENT_BATCH_LIMIT = 6;
   const FEED_BATCH_LIMIT = 4;
-  const FLUSH_DEBOUNCE_MS = 150;
+  const FLUSH_DEBOUNCE_MS = 320;
   const WATCHDOG_COMMENT_MS = 14000;
-  const WATCHDOG_FEED_MS = 18000;
+  const WATCHDOG_FEED_MS = 26000;
+  const MAX_INFLIGHT_BATCHES = 2;
+  const MAX_AUTO_RETRIES = 2;
   const GRAY_ZONE_MIN = 30;
   const GRAY_ZONE_MAX = 70;
   const DEEP_CHECK_MIN_GAP_MS = 1800;
@@ -51,6 +53,9 @@
     let deepRunning = false;
     let deepPausedUntil = 0;
     let lastDeepFetchAt = 0;
+    let inflightBatches = 0;
+    let queuePausedUntil = 0;
+    const autoRetryCounts = new Map();
     let audioCtx = null;
     let lastSoundAt = 0;
     let shadowCssText = '';
@@ -668,15 +673,31 @@
       }, 120);
     }
 
-    function scheduleFlush() {
-      if (flushTimer) return;
-      flushTimer = setTimeout(flushQueue, FLUSH_DEBOUNCE_MS);
+    function scheduleFlush(delayMs = FLUSH_DEBOUNCE_MS) {
+      if (inflightBatches >= MAX_INFLIGHT_BATCHES) return;
+      const waitUntil = Math.max(0, queuePausedUntil - Date.now());
+      const wait = Math.max(Number(delayMs) || 0, waitUntil);
+      if (flushTimer) {
+        if (wait > FLUSH_DEBOUNCE_MS) {
+          clearTimeout(flushTimer);
+          flushTimer = null;
+        } else {
+          return;
+        }
+      }
+      flushTimer = setTimeout(flushQueue, wait);
     }
 
     async function flushQueue() {
       flushTimer = null;
       if (!isChannelActive() || queuedMap.size === 0) {
-        queuedMap.clear();
+        if (!isChannelActive()) queuedMap.clear();
+        return;
+      }
+      if (inflightBatches >= MAX_INFLIGHT_BATCHES) return;
+      const nowPre = Date.now();
+      if (nowPre < queuePausedUntil) {
+        scheduleFlush(queuePausedUntil - nowPre);
         return;
       }
 
@@ -695,10 +716,6 @@
         if (batch.length >= limit) break;
       }
 
-      if (queuedMap.size > 0) {
-        scheduleFlush();
-      }
-
       const pageContext = adapter.getPageContext();
       const clearBatch = () => {
         batch.forEach(it => {
@@ -714,7 +731,31 @@
           elementsForId(it.id).forEach(el => renderVerdict(el, it.id, errVerdict));
         });
       };
+      const requeueForCooldown = (existingResults = {}, fallbackErr = 'rate_limited') => {
+        const errVerdict = { error: fallbackErr };
+        batch.forEach(it => {
+          pendingIds.delete(it.id);
+          const partial = existingResults[it.id];
+          if (partial && !partial.error && typeof partial.pct === 'number') {
+            autoRetryCounts.delete(it.id);
+            verdictById.set(it.id, partial);
+            elementsForId(it.id).forEach(el => renderVerdict(el, it.id, partial));
+            maybeEnqueueDeepCheck(it, partial);
+            return;
+          }
+          const retries = autoRetryCounts.get(it.id) || 0;
+          if (retries < MAX_AUTO_RETRIES) {
+            autoRetryCounts.set(it.id, retries + 1);
+            if (!queuedMap.has(it.id)) queuedMap.set(it.id, it);
+            elementsForId(it.id).forEach(el => renderVerdict(el, it.id, { pending: true }));
+          } else {
+            verdictById.set(it.id, partial || errVerdict);
+            elementsForId(it.id).forEach(el => renderVerdict(el, it.id, partial || errVerdict));
+          }
+        });
+      };
 
+      inflightBatches += 1;
       try {
         const resp = await sendMessageWithWatchdog({
           type: 'CLASSIFY_ITEMS',
@@ -737,6 +778,22 @@
             clearBatch();
             return;
           }
+          if (resp?.errorKind === 'rate_limited') {
+            const waitMs = Math.min(30000, Math.max(4000, Number(resp?.retryAfterMs) || 8000));
+            queuePausedUntil = Math.max(queuePausedUntil, Date.now() + waitMs);
+            noticeDismissed = false;
+            showNotice(`SlopStamp：触发 API 频控 (429)，已自动降速排队，${Math.ceil(waitMs / 1000)} 秒后继续（并非额度用完）`);
+            requeueForCooldown(resp.results || {}, resp.error);
+            updatePageMeter();
+            return;
+          }
+          if (resp?.errorKind === 'quota_exhausted') {
+            queuePausedUntil = Math.max(queuePausedUntil, Date.now() + 60000);
+            noticeDismissed = false;
+            showNotice('SlopStamp：API 今日额度或账单配额已达上限，请点击插件图标查看 AI Studio 用量与账单。');
+            markBatchError(resp?.error || 'quota_exhausted');
+            return;
+          }
           if (!resp?.results) {
             markBatchError(resp?.error || 'no_response');
             return;
@@ -749,6 +806,7 @@
         for (const it of batch) {
           pendingIds.delete(it.id);
           const verdict = results[it.id] || { error: resp?.error || 'empty_result' };
+          if (!verdict.error) autoRetryCounts.delete(it.id);
           verdictById.set(it.id, verdict);
           elementsForId(it.id).forEach(el => renderVerdict(el, it.id, verdict));
           maybeEnqueueDeepCheck(it, verdict);
@@ -764,7 +822,18 @@
           showNotice('SlopStamp 已更新，请刷新当前网页生效');
           return;
         }
+        if (/429|rate[\s_-]*limit|RESOURCE_EXHAUSTED/i.test(msg)) {
+          const waitMs = 8000;
+          queuePausedUntil = Math.max(queuePausedUntil, Date.now() + waitMs);
+          requeueForCooldown({}, msg);
+          return;
+        }
         markBatchError(msg);
+      } finally {
+        inflightBatches = Math.max(0, inflightBatches - 1);
+        if (queuedMap.size > 0 && isChannelActive()) {
+          scheduleFlush();
+        }
       }
     }
 
@@ -1019,6 +1088,8 @@
             stampedOnceIds.clear();
             deepQueue.clear();
             deepAttemptedIds.clear();
+            autoRetryCounts.clear();
+            queuePausedUntil = 0;
             hideNotice();
             noticeDismissed = false;
           }
@@ -1035,6 +1106,8 @@
           stampedOnceIds.clear();
           deepQueue.clear();
           deepAttemptedIds.clear();
+          autoRetryCounts.clear();
+          queuePausedUntil = 0;
           reRenderAllVisible();
         }
       });

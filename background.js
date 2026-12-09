@@ -1,6 +1,7 @@
 import { listChannels } from './core/channel-registry.js';
 import {
   DEFAULT_SETTINGS,
+  classifyApiError,
   classifyThread,
   getActiveAuth,
   mergeLocalDefaults,
@@ -18,6 +19,8 @@ const IMAGE_MAX_EDGE = 384;
 const IMAGE_MAX_RAW_BYTES = 4 * 1024 * 1024;
 const IMAGE_FAST_PASS_MAX_BYTES = 120 * 1024;
 const IMAGE_FALLBACK_MAX_BYTES = 800 * 1024;
+const MAX_CONCURRENT_API = 2;
+const MIN_API_GAP_MS = 450;
 
 let loaded = false;
 let loadPromise = null;
@@ -26,6 +29,100 @@ let verdictCache = new Map();
 let imageCache = new Map();
 let stats = defaultStats();
 let lastCall = null;
+let apiInflight = 0;
+let lastApiStartAt = 0;
+const apiWaitQueue = [];
+const recentRequestTs = [];
+let rateLimitUntil = 0;
+let consecutiveRateLimits = 0;
+
+function getLocalDateKey(ts = Date.now()) {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function defaultTodayStats(date = getLocalDateKey()) {
+  return {
+    date,
+    requests: 0,
+    inputTokens: 0,
+    scanned: 0,
+    flagged: 0,
+    rateLimits: 0
+  };
+}
+
+function ensureTodayStats() {
+  const todayKey = getLocalDateKey();
+  if (!stats.today || stats.today.date !== todayKey) {
+    stats.today = defaultTodayStats(todayKey);
+  }
+  return stats.today;
+}
+
+function recordApiRequestTs() {
+  const now = Date.now();
+  recentRequestTs.push(now);
+  while (recentRequestTs.length > 0 && now - recentRequestTs[0] > 60000) {
+    recentRequestTs.shift();
+  }
+}
+
+function getQuotaTelemetry() {
+  const now = Date.now();
+  while (recentRequestTs.length > 0 && now - recentRequestTs[0] > 60000) {
+    recentRequestTs.shift();
+  }
+  return {
+    rpm: recentRequestTs.length,
+    rateLimitRemainingMs: Math.max(0, rateLimitUntil - now),
+    today: { ...ensureTodayStats() },
+    lastErrorKind: lastCall?.errorKind || null
+  };
+}
+
+function acquireApiSlot() {
+  return new Promise(resolve => {
+    const tryStart = () => {
+      if (apiInflight >= MAX_CONCURRENT_API) {
+        apiWaitQueue.push(tryStart);
+        return;
+      }
+      const now = Date.now();
+      const wait = Math.max(0, lastApiStartAt + MIN_API_GAP_MS - now);
+      if (wait > 0) {
+        setTimeout(() => tryStart(), wait);
+        return;
+      }
+      apiInflight += 1;
+      lastApiStartAt = Date.now();
+      resolve();
+    };
+    tryStart();
+  });
+}
+
+function releaseApiSlot() {
+  apiInflight = Math.max(0, apiInflight - 1);
+  if (apiWaitQueue.length > 0) {
+    const next = apiWaitQueue.shift();
+    next();
+  }
+}
+
+async function runPacedApiCall(fn) {
+  await acquireApiSlot();
+  try {
+    recordApiRequestTs();
+    ensureTodayStats().requests += 1;
+    return await fn();
+  } finally {
+    releaseApiSlot();
+  }
+}
 
 function redactError(msg, settings) {
   let text = String(msg || '');
@@ -45,7 +142,8 @@ function defaultStats() {
   }
   return {
     total: { scanned: 0, flagged: 0, inputTokens: 0 },
-    byChannel
+    byChannel,
+    today: defaultTodayStats()
   };
 }
 
@@ -55,6 +153,17 @@ function normalizeStats(raw) {
     base.total.scanned = Number(raw.total.scanned) || 0;
     base.total.flagged = Number(raw.total.flagged) || 0;
     base.total.inputTokens = Number(raw.total.inputTokens) || 0;
+  }
+  const todayKey = getLocalDateKey();
+  if (raw?.today && raw.today.date === todayKey) {
+    base.today = {
+      date: todayKey,
+      requests: Number(raw.today.requests) || 0,
+      inputTokens: Number(raw.today.inputTokens) || 0,
+      scanned: Number(raw.today.scanned) || 0,
+      flagged: Number(raw.today.flagged) || 0,
+      rateLimits: Number(raw.today.rateLimits) || 0
+    };
   }
   for (const ch of listChannels()) {
     const c = raw?.byChannel?.[ch.id];
@@ -303,6 +412,22 @@ async function handleClassifyItems(payload) {
   }
 
   if (misses.length > 0) {
+    const nowPre = Date.now();
+    if (nowPre < rateLimitUntil) {
+      const remainingMs = rateLimitUntil - nowPre;
+      const cooldownKind = lastCall?.errorKind === 'quota_exhausted' ? 'quota_exhausted' : 'rate_limited';
+      return {
+        ok: false,
+        error: 'rate_limit_cooldown',
+        errorKind: cooldownKind,
+        retryAfterMs: remainingMs,
+        results,
+        stats,
+        lastCall,
+        quota: getQuotaTelemetry()
+      };
+    }
+
     const startedAt = Date.now();
     try {
       const enrichedMisses =
@@ -315,13 +440,11 @@ async function handleClassifyItems(payload) {
               })
             )
           : misses;
-      const { results: fresh, inputTokens } = await classifyThread(
-        channelId,
-        enrichedMisses,
-        pageContext,
-        settings
+      const { results: fresh, inputTokens } = await runPacedApiCall(() =>
+        classifyThread(channelId, enrichedMisses, pageContext, settings)
       );
       const now = Date.now();
+      const today = ensureTodayStats();
       if (!stats.byChannel[channelId]) {
         stats.byChannel[channelId] = { scanned: 0, flagged: 0 };
       }
@@ -343,18 +466,22 @@ async function handleClassifyItems(payload) {
           if (!prev) {
             stats.total.scanned += 1;
             stats.byChannel[channelId].scanned += 1;
+            today.scanned += 1;
             if (nextFlagged) {
               stats.total.flagged += 1;
               stats.byChannel[channelId].flagged += 1;
+              today.flagged += 1;
             }
           } else {
             const wasFlagged = prev.pct >= settings.threshold;
             if (!wasFlagged && nextFlagged) {
               stats.total.flagged += 1;
               stats.byChannel[channelId].flagged += 1;
+              today.flagged += 1;
             } else if (wasFlagged && !nextFlagged) {
               stats.total.flagged = Math.max(0, stats.total.flagged - 1);
               stats.byChannel[channelId].flagged = Math.max(0, stats.byChannel[channelId].flagged - 1);
+              today.flagged = Math.max(0, today.flagged - 1);
             }
           }
         } else {
@@ -365,19 +492,93 @@ async function handleClassifyItems(payload) {
         }
       }
       stats.total.inputTokens += inputTokens || 0;
-      lastCall = okCount > 0
-        ? { ok: true, latencyMs: now - startedAt, inputTokens: inputTokens || 0, error: null, at: now }
-        : { ok: false, latencyMs: now - startedAt, inputTokens: inputTokens || 0, error: firstErr || 'classify_empty', at: now };
-      await persistCacheAndStats();
+      today.inputTokens += inputTokens || 0;
+
+      if (okCount > 0) {
+        consecutiveRateLimits = 0;
+        rateLimitUntil = 0;
+        lastCall = {
+          ok: true,
+          latencyMs: now - startedAt,
+          inputTokens: inputTokens || 0,
+          error: null,
+          errorKind: null,
+          at: now
+        };
+        await persistCacheAndStats();
+      } else {
+        const errMsg = firstErr || 'classify_empty';
+        const classified = classifyApiError(errMsg);
+        let cooldownMs = classified.retryAfterMs || 0;
+        if (classified.kind === 'rate_limited') {
+          today.rateLimits += 1;
+          consecutiveRateLimits += 1;
+          cooldownMs = Math.min(30000, Math.max(classified.retryAfterMs || 8000, 8000 * consecutiveRateLimits));
+          rateLimitUntil = Date.now() + cooldownMs;
+        } else if (classified.kind === 'quota_exhausted') {
+          today.rateLimits += 1;
+          cooldownMs = Math.max(classified.retryAfterMs || 60000, 60000);
+          rateLimitUntil = Date.now() + cooldownMs;
+        }
+        lastCall = {
+          ok: false,
+          latencyMs: now - startedAt,
+          inputTokens: inputTokens || 0,
+          error: errMsg,
+          errorKind: classified.kind,
+          at: now
+        };
+        await persistCacheAndStats();
+        return {
+          ok: false,
+          error: errMsg,
+          errorKind: classified.kind,
+          retryAfterMs: cooldownMs,
+          results,
+          stats,
+          lastCall,
+          quota: getQuotaTelemetry()
+        };
+      }
     } catch (err) {
       const now = Date.now();
+      const today = ensureTodayStats();
       const safeErr = redactError(err?.message || err, settings);
-      lastCall = { ok: false, latencyMs: now - startedAt, inputTokens: 0, error: safeErr, at: now };
-      return { ok: false, error: safeErr, results, stats, lastCall };
+      const classified = classifyApiError(safeErr);
+      let cooldownMs = classified.retryAfterMs || 0;
+      if (classified.kind === 'rate_limited') {
+        today.rateLimits += 1;
+        consecutiveRateLimits += 1;
+        cooldownMs = Math.min(30000, Math.max(classified.retryAfterMs || 8000, 8000 * consecutiveRateLimits));
+        rateLimitUntil = Date.now() + cooldownMs;
+      } else if (classified.kind === 'quota_exhausted') {
+        today.rateLimits += 1;
+        cooldownMs = Math.max(classified.retryAfterMs || 60000, 60000);
+        rateLimitUntil = Date.now() + cooldownMs;
+      }
+      lastCall = {
+        ok: false,
+        latencyMs: now - startedAt,
+        inputTokens: 0,
+        error: safeErr,
+        errorKind: classified.kind,
+        at: now
+      };
+      await persistCacheAndStats().catch(() => {});
+      return {
+        ok: false,
+        error: safeErr,
+        errorKind: classified.kind,
+        retryAfterMs: cooldownMs,
+        results,
+        stats,
+        lastCall,
+        quota: getQuotaTelemetry()
+      };
     }
   }
 
-  return { ok: true, results, stats, lastCall };
+  return { ok: true, results, stats, lastCall, quota: getQuotaTelemetry() };
 }
 
 let overlayCssCache = null;
@@ -407,15 +608,17 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }
 
       if (type === 'GET_STATE') {
-        sendResponse({ ok: true, settings: cachedSettings, stats, lastCall });
+        sendResponse({ ok: true, settings: cachedSettings, stats, lastCall, quota: getQuotaTelemetry() });
         return;
       }
 
       if (type === 'SAVE_SETTINGS') {
         cachedSettings = normalizeSettings(message?.settings || {});
         resetApiPause();
+        rateLimitUntil = 0;
+        consecutiveRateLimits = 0;
         await chrome.storage.local.set({ [SETTINGS_KEY]: cachedSettings });
-        sendResponse({ ok: true, settings: cachedSettings, stats });
+        sendResponse({ ok: true, settings: cachedSettings, stats, quota: getQuotaTelemetry() });
         return;
       }
 
@@ -431,9 +634,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         imageCache.clear();
         stats = defaultStats();
         lastCall = null;
+        rateLimitUntil = 0;
+        consecutiveRateLimits = 0;
         resetApiPause();
         await chrome.storage.local.set({ [CACHE_KEY]: {}, [STATS_KEY]: stats });
-        sendResponse({ ok: true, stats });
+        sendResponse({ ok: true, stats, quota: getQuotaTelemetry() });
         return;
       }
 
