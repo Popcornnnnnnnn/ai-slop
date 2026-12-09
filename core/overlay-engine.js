@@ -649,7 +649,7 @@
         if (!resp || !resp.ok) {
           if (resp?.error === 'missing_api_key') {
             const pname = resp.provider === 'jev' ? 'TypeSafe Jev' : 'Gemini Decision 1';
-            showNotice(`AI-SLOP：请先点击浏览器右上角插件图标，填入 ${pname} API Key。`);
+            showNotice(`SlopStamp：请先点击浏览器右上角插件图标，填入 ${pname} API Key。`);
             clearBatch();
             return;
           }
@@ -677,7 +677,7 @@
           queuedMap.clear();
           deepQueue.clear();
           clearBatch();
-          showNotice('AI-SLOP 已更新，请刷新当前网页生效');
+          showNotice('SlopStamp 已更新，请刷新当前网页生效');
           return;
         }
         markBatchError(msg);
@@ -779,7 +779,7 @@
               deepQueue.clear();
               noticeDismissed = false;
               showNotice(
-                'AI-SLOP：检测到站点限流/验证，已暂停灰区正文复判 10 分钟（继续仅用封面+标题判定）'
+                'SlopStamp：检测到站点限流/验证，已暂停灰区正文复判 10 分钟（继续仅用封面+标题判定）'
               );
               break;
             }

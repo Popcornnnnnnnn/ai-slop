@@ -1,6 +1,6 @@
 [English](README.md) · **简体中文**
 
-# AI-SLOP
+# SlopStamp
 
 支持 **小红书** 与 **X (Twitter)** 的实时 **`SLOP` 印章** Chrome 扩展（Manifest V3）。
 
@@ -16,10 +16,10 @@
 
 ## 30 秒快速安装
 
-1. 下载并解压最新 Release 包（[`ai-slop-v0.3.0.zip`](https://github.com/Popcornnnnnnnn/ai-slop/releases/latest)），或克隆本仓库。
+1. 下载并解压最新 Release 包（[`slopstamp-v0.3.0.zip`](https://github.com/Popcornnnnnnnn/ai-slop/releases/latest)），或克隆本仓库（`Popcornnnnnnnn/ai-slop`）。
 2. 在 Chrome 地址栏打开 `chrome://extensions/`，开启右上角 **开发者模式**。
 3. 点击 **加载已解压的扩展程序**，选中 `ai-slop` 文件夹。
-4. 点击浏览器右上角 `AI-SLOP` 图标，前往 [Google AI Studio](https://aistudio.google.com/apikey) 免费创建并粘贴 API Key，点保存即可开始使用。
+4. 点击浏览器右上角 `SlopStamp` 图标，前往 [Google AI Studio](https://aistudio.google.com/apikey) 免费创建并粘贴 API Key，点保存即可开始使用。
 
 ## 打包与自测
 
@@ -27,7 +27,7 @@
 ./scripts/package-release.sh
 ```
 
-脚本会自动运行全部单元测试与语法检查、校验不含 `local-config.json` 或硬编码密钥，并输出干净的 `dist/ai-slop-v<version>.zip`。开发期如需免重复输入 Key，可在本地根目录放置被 `.gitignore` 忽略的 `local-config.json`（参考 `local-config.example.json`）。
+脚本会自动运行全部单元测试与语法检查、校验不含 `local-config.json` 或硬编码密钥，并输出干净的 `dist/slopstamp-v<version>.zip`。开发期如需免重复输入 Key，可在本地根目录放置被 `.gitignore` 忽略的 `local-config.json`（参考 `local-config.example.json`）。隐私与数据声明见 [PRIVACY.md](PRIVACY.md)。
 
 ## 新增站点渠道（3 步模板）
 

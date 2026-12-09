@@ -1,6 +1,6 @@
 **English** · [简体中文](README.zh-CN.md)
 
-# AI-SLOP
+# SlopStamp
 
 Real-time **SLOP stamp** Chrome Extension (Manifest V3) for **Xiaohongshu (RedNote)** and **X (Twitter)**.
 
@@ -16,10 +16,10 @@ Bring one free **Google `gemini-decision-1`** (or TypeSafe `jev-latest`) API key
 
 ## Quick Install (30 Seconds)
 
-1. Download and unzip the latest release ([`ai-slop-v0.3.0.zip`](https://github.com/Popcornnnnnnnn/ai-slop/releases/latest)), or clone this repository.
+1. Download and unzip the latest release ([`slopstamp-v0.3.0.zip`](https://github.com/Popcornnnnnnnn/ai-slop/releases/latest)), or clone this repository (`Popcornnnnnnnn/ai-slop`).
 2. Open `chrome://extensions/` and enable **Developer mode** (top right).
 3. Click **Load unpacked** and select the `ai-slop` folder.
-4. Click the `AI-SLOP` toolbar icon, create a free API key at [Google AI Studio](https://aistudio.google.com/apikey), paste it in, and save.
+4. Click the `SlopStamp` toolbar icon, create a free API key at [Google AI Studio](https://aistudio.google.com/apikey), paste it in, and save.
 
 ## Project Structure
 
@@ -37,14 +37,14 @@ ai-slop/
 │   ├── x.js                 # X (Twitter) adapter
 │   └── xiaohongshu.js       # Xiaohongshu (RedNote) adapter & SSR detail parser
 ├── scripts/
-│   └── package-release.sh   # Verifies tests/secrets & builds clean dist/ai-slop-v*.zip
+│   └── package-release.sh   # Verifies tests/secrets & builds clean dist/slopstamp-v*.zip
 └── tests/
     └── ai-slop.test.mjs     # Unit & static safety test suite
 ```
 
 ## Privacy & Local Development
 
-- Your API key and verdict cache stay strictly inside your browser's `chrome.storage.local` (no third-party proxy server).
+- Your API key and verdict cache stay strictly inside your browser's `chrome.storage.local` (no developer backend, analytics, or third-party proxy server — see [PRIVACY.md](PRIVACY.md)).
 - For local developer convenience, `local-config.json` (gitignored, schema in `local-config.example.json`) pre-populates keys only on unpacked local reloads and is excluded by `.gitignore` and release packaging.
 - Build a clean distribution zip and run checks:
 

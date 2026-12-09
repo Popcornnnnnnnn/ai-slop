@@ -105,7 +105,9 @@ test('channel registry resolves hosts and defaults accurately', () => {
 test('manifest.json matches every registered channel, adapter files exist, and icons are valid PNGs', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'manifest.json'), 'utf8'));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.name, 'AI-SLOP');
+  assert.equal(manifest.name, 'SlopStamp');
+  assert.equal(manifest.short_name, 'SlopStamp');
+  assert.ok(manifest.description && manifest.description.length <= 132);
   assert.equal(manifest.background.type, 'module');
   assert.ok(manifest.host_permissions.includes('https://*.xhscdn.com/*'));
   assert.ok(manifest.host_permissions.includes('https://pbs.twimg.com/*'));
@@ -128,6 +130,9 @@ test('manifest.json matches every registered channel, adapter files exist, and i
   for (const size of ['16', '48', '128']) {
     const buf = fs.readFileSync(path.join(ROOT_DIR, manifest.icons[size]));
     assert.deepEqual(Array.from(buf.subarray(0, 8)), [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const px = Number(size);
+    assert.equal(buf.readUInt32BE(16), px);
+    assert.equal(buf.readUInt32BE(20), px);
   }
 });
 
@@ -423,7 +428,7 @@ test('mergeLocalDefaults hydrates empty keys without overwriting existing user k
   const engineSrc = fs.readFileSync(path.join(ROOT_DIR, 'core/overlay-engine.js'), 'utf8');
   assert.match(engineSrc, /timeout_watchdog/);
   assert.match(engineSrc, /context invalidated/);
-  assert.match(engineSrc, /AI-SLOP 已更新，请刷新当前网页生效/);
+  assert.match(engineSrc, /SlopStamp 已更新，请刷新当前网页生效/);
   assert.match(engineSrc, /getComputedStyle\(el\)\.position === 'static'/);
   assert.match(engineSrc, /adapter\.selector\s*\.split\(','\)/);
   assert.match(engineSrc, /visibilitychange/);
@@ -494,6 +499,10 @@ test('mergeLocalDefaults hydrates empty keys without overwriting existing user k
   assert.match(engineSrc, /aislop-privacy-blur/);
 
   assert.ok(fs.existsSync(path.join(ROOT_DIR, 'LICENSE')));
+  assert.ok(fs.existsSync(path.join(ROOT_DIR, 'PRIVACY.md')));
+  const popupHtml = fs.readFileSync(path.join(ROOT_DIR, 'popup.html'), 'utf8');
+  assert.match(popupHtml, /<title>SlopStamp<\/title>/);
+  assert.match(popupHtml, /<div class="brand-title">SlopStamp<\/div>/);
   const readmeEn = fs.readFileSync(path.join(ROOT_DIR, 'README.md'), 'utf8');
   const readmeZh = fs.readFileSync(path.join(ROOT_DIR, 'README.zh-CN.md'), 'utf8');
   assert.ok(readmeEn.startsWith('**English** · [简体中文](README.zh-CN.md)'));
