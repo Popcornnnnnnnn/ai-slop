@@ -93,7 +93,7 @@ function updateStats(stats = {}, quota = lastQuota, lastCall = lastCallState) {
     els.quotaStatus.textContent = `最近请求异常 (${errKind || 'error'})：${lastCall.error.slice(0, 70)}`;
     els.quotaStatus.className = 'quota-status warn';
   } else if ((today.requests ?? 0) > 0) {
-    els.quotaStatus.textContent = `状态正常 · 全局并发≤2 / 间隔≥450ms，今日已节省并发重试`;
+    els.quotaStatus.textContent = '状态正常 · 并发≤2 / 视口防抖 / 文本先行省流';
     els.quotaStatus.className = 'quota-status ok';
   } else {
     els.quotaStatus.textContent = '状态正常 · 已启用全局并发与 429 自动排队保护';

@@ -10,8 +10,8 @@ export const GEMINI_DECISION_MODEL = 'gemini-decision-1';
 export const JEV_DEFAULT_ENDPOINT = 'https://api.typesafe.ai/v1/systemone';
 export const JEV_DEFAULT_MODEL = 'jev-latest';
 
-export const THREAD_BATCH_SIZE = 6;
-export const FEED_BATCH_SIZE = 4;
+export const THREAD_BATCH_SIZE = 12;
+export const FEED_BATCH_SIZE = 8;
 export const SINGLE_INPUT_MAX_CHARS = 3500;
 export const THREAD_INPUT_MAX_CHARS = 20000;
 export const AUTH_PAUSE_MS = 3 * 60 * 1000;
@@ -197,15 +197,21 @@ export function buildSingleQuestions(channelId, itemKind = 'comment') {
 }
 
 export function buildThreadQuestions(channelId, items, itemKind = 'comment') {
-  requireChannel(channelId);
+  const ch = requireChannel(channelId);
+  const { categories } = getChannelPrompt(ch, itemKind);
   const questions = {};
   items.forEach((_, idx) => {
     const k = `r${idx + 1}`;
     questions[k] = {
       type: 'noul',
       instructions: itemKind === 'feed'
-        ? `按上述判定标准并结合[${k}]的文字与封面图，[${k}]是否为 AI 生图/AI 洗稿/模板起号/夸张标题党/引流软广？`
-        : `按上述判定标准，[${k}] 是否为 AI 生成、AI 刷评、水军托儿或引流模板？`
+        ? `按上述判定标准，[${k}]属于低诚意垃圾内容/软广/标题党/洗稿（SLOP）的概率有多高？（高投入高价值AI作品请判低分）`
+        : `按上述判定标准，[${k}]属于零信息废话/刷评水军/托儿/引流（SLOP）的概率有多高？（有具体信息增量的回复即使由AI润色也请判低分）`
+    };
+    questions[`${k}_cat`] = {
+      type: 'choice',
+      instructions: `[${k}]最符合哪一类标签？`,
+      criteria: categories
     };
   });
   return questions;
@@ -366,17 +372,17 @@ export async function postDecision(inputPayload, questions, settings, fetchImpl 
   }
 }
 
-function inferCategory(score) {
-  if (score >= 0.65) return 'ai_slop';
-  if (score >= 0.4) return 'likely_ai';
-  return 'human';
+function inferCategory(score, itemKind = 'comment') {
+  if (score >= 0.65) return itemKind === 'feed' ? 'slop_gen' : 'fluff';
+  if (score >= 0.4) return 'borderline';
+  return 'clean';
 }
 
-export function parseSingleResponse(json, provider, model) {
+export function parseSingleResponse(json, provider, model, itemKind = 'comment') {
   const answers = json?.answers || json?.data?.answers || {};
   const score = parseNoul(answers.ai_slop);
   if (score == null) throw new Error('bad_decision_response');
-  const category = parseChoice(answers.category) || inferCategory(score);
+  const category = parseChoice(answers.category) || inferCategory(score, itemKind);
   return {
     score,
     pct: Math.round(score * 100),
@@ -387,7 +393,7 @@ export function parseSingleResponse(json, provider, model) {
   };
 }
 
-export function parseThreadResponse(json, items, provider, model) {
+export function parseThreadResponse(json, items, provider, model, itemKind = 'comment') {
   const answers = json?.answers || json?.data?.answers || {};
   const results = {};
   for (let i = 0; i < items.length; i++) {
@@ -398,7 +404,7 @@ export function parseThreadResponse(json, items, provider, model) {
       results[it.id] = { error: 'bad_decision_response' };
       continue;
     }
-    const category = parseChoice(answers[`${k}_cat`]) || inferCategory(score);
+    const category = parseChoice(answers[`${k}_cat`]) || inferCategory(score, it?.kind || itemKind);
     results[it.id] = {
       score,
       pct: Math.round(score * 100),
@@ -415,7 +421,7 @@ export async function classifySingle(channelId, item, pageContext, settings, fet
   const itemKind = options.itemKind || item?.kind || 'comment';
   const auth = getActiveAuth(settings);
   const useMultimodal = options.multimodal ?? (auth.provider === 'gemini');
-  const timeoutMs = options.timeoutMs ?? (itemKind === 'feed' && useMultimodal ? 16000 : 12000);
+  const timeoutMs = options.timeoutMs ?? (itemKind === 'feed' && useMultimodal ? 22000 : 14000);
   const questions = buildSingleQuestions(channelId, itemKind);
   const ctx = pageContext || item?.pageContext || null;
   let resp;
@@ -441,7 +447,7 @@ export async function classifySingle(channelId, item, pageContext, settings, fet
     }
   }
   return {
-    result: parseSingleResponse(resp.json, resp.provider, resp.model),
+    result: parseSingleResponse(resp.json, resp.provider, resp.model, itemKind),
     inputTokens: resp.inputTokens
   };
 }
@@ -456,7 +462,7 @@ export async function classifyThread(channelId, items, pageContext, settings, fe
   const auth = getActiveAuth(settings);
   const multimodal = auth.provider === 'gemini';
   const batchSize = itemKind === 'feed' ? FEED_BATCH_SIZE : THREAD_BATCH_SIZE;
-  const timeoutMs = itemKind === 'feed' && multimodal ? 16000 : 12000;
+  const timeoutMs = itemKind === 'feed' && multimodal ? 22000 : 14000;
 
   const results = {};
   let totalInputTokens = 0;
@@ -483,7 +489,7 @@ export async function classifyThread(channelId, items, pageContext, settings, fe
     try {
       const resp = await postDecision(input, questions, settings, fetchImpl, timeoutMs);
       totalInputTokens += resp.inputTokens;
-      Object.assign(results, parseThreadResponse(resp.json, chunk, resp.provider, resp.model));
+      Object.assign(results, parseThreadResponse(resp.json, chunk, resp.provider, resp.model, itemKind));
     } catch (err) {
       if (isInputBlockedError(err)) {
         const queue = [...chunk];

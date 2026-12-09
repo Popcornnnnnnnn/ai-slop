@@ -5,11 +5,12 @@
 (() => {
   if (window.AiSlopEngine) return;
 
-  const COMMENT_BATCH_LIMIT = 6;
-  const FEED_BATCH_LIMIT = 4;
+  const COMMENT_BATCH_LIMIT = 12;
+  const FEED_BATCH_LIMIT = 8;
   const FLUSH_DEBOUNCE_MS = 320;
+  const VIEWPORT_DWELL_MS = 350;
   const WATCHDOG_COMMENT_MS = 14000;
-  const WATCHDOG_FEED_MS = 26000;
+  const WATCHDOG_FEED_MS = 28000;
   const MAX_INFLIGHT_BATCHES = 2;
   const MAX_AUTO_RETRIES = 2;
   const GRAY_ZONE_MIN = 30;
@@ -20,6 +21,32 @@
   const DEEP_CHECK_QUEUE_MAX = 8;
   const DEEP_CHECK_PAUSE_MS = 10 * 60 * 1000;
   const SVG_NS = 'http://www.w3.org/2000/svg';
+  const REASON_LABELS = Object.freeze({
+    ad: '软广',
+    official_ad: '广告',
+    goods_ad: '带货',
+    clickbait: '标题党',
+    slop_gen: '洗稿',
+    fluff: '水评',
+    shill: '托儿',
+    spam: '引流',
+    clean: '干净',
+    human: '干净',
+    likely_ai: '偏水',
+    ai_slop: 'SLOP',
+    borderline: '偏水'
+  });
+  const SLOP_REASON_KEYS = new Set([
+    'ad',
+    'official_ad',
+    'goods_ad',
+    'clickbait',
+    'slop_gen',
+    'fluff',
+    'shill',
+    'spam'
+  ]);
+  const getSlopTag = category => (SLOP_REASON_KEYS.has(category) ? REASON_LABELS[category] : '');
   const registeredChannels = new Set();
 
   function registerChannel(adapter) {
@@ -37,6 +64,7 @@
     const verdictById = new Map();
     const pendingIds = new Set();
     const queuedMap = new Map();
+    const dwellTimers = new Map();
     const revealedIds = new Set();
     const stampedOnceIds = new Set();
     const deepQueue = new Map();
@@ -468,15 +496,15 @@
       }
 
       const pct = Number(verdict.pct) || 0;
-      const isAi = pct >= settings.threshold;
-      const isSuspect = !isAi && pct >= 40;
+      const isSlop = pct >= settings.threshold;
+      const isSuspect = !isSlop && pct >= 40;
 
-      if (!isAi && !isSuspect && settings.hideHumanBadge) {
+      if (!isSlop && !isSuspect && settings.hideHumanBadge) {
         el.dataset.aislopRenderKey = renderKey;
         return;
       }
 
-      applyHostClasses(el, itemKind, isAi);
+      applyHostClasses(el, itemKind, isSlop);
 
       const pill = document.createElement('div');
       const providerTag =
@@ -484,12 +512,14 @@
           ? '本地广告规则'
           : (verdict.provider === 'jev' ? 'Jev' : 'Gemini Decision 1');
       const recheckSuffix = verdict.rechecking ? ' · 复判中' : '';
-      pill.title = `${providerTag} · AI/水军概率 ${pct}%（类别: ${verdict.category || '-'}）${verdict.deepChecked ? ' · 已结合正文复判' : ''}`;
+      const slopTag = getSlopTag(verdict.category);
+      const reasonDisplay = REASON_LABELS[verdict.category] || (isSlop ? 'SLOP' : isSuspect ? '偏水' : '干净');
+      pill.title = `${providerTag} · SLOP 浓度 ${pct}%（类型: ${reasonDisplay}）${verdict.deepChecked ? ' · 已复判' : ''}`;
 
-      if (isAi) {
+      if (isSlop) {
         pill.className = 'aislop-pill is-ai';
         const label = document.createElement('span');
-        label.textContent = `SLOP ${pct}%${recheckSuffix}`;
+        label.textContent = slopTag ? `SLOP · ${slopTag} ${pct}%${recheckSuffix}` : `SLOP ${pct}%${recheckSuffix}`;
         pill.appendChild(label);
 
         if (settings.overlayStyle !== 'badge') {
@@ -501,9 +531,12 @@
           const backdrop = document.createElement('div');
           backdrop.setAttribute('aria-hidden', 'true');
           backdrop.className = 'aislop-backdrop style-slop-stamp';
+          const stampSubLabel = settings.overlayStyle === 'stamp'
+            ? (slopTag ? `${slopTag} · ${pct}%` : `SLOP ${pct}%`)
+            : slopTag;
           const stampSvg = buildSlopStampSvg(
             id,
-            settings.overlayStyle === 'stamp' ? `AI ${pct}%` : '',
+            stampSubLabel,
             el.getRootNode()
           );
           if (!revealedIds.has(id) && !stampedOnceIds.has(id)) {
@@ -540,10 +573,10 @@
         }
       } else if (isSuspect) {
         pill.className = 'aislop-pill is-suspect';
-        pill.textContent = `疑似 ${pct}%${recheckSuffix}`;
+        pill.textContent = slopTag ? `偏水 · ${slopTag} ${pct}%${recheckSuffix}` : `偏水 ${pct}%${recheckSuffix}`;
       } else {
         pill.className = 'aislop-pill is-human';
-        pill.textContent = `真人 ${pct}%${recheckSuffix}`;
+        pill.textContent = `干净 ${pct}%${recheckSuffix}`;
       }
 
       el.appendChild(pill);
@@ -583,6 +616,59 @@
       return rect.bottom >= -120 && rect.top <= window.innerHeight + 220;
     }
 
+    function isElNearVisible(el) {
+      return typeof adapter.isNearVisible === 'function'
+        ? adapter.isNearVisible(el)
+        : defaultNearVisible(el);
+    }
+
+    function cancelDwell(id) {
+      if (!id) return;
+      const entry = dwellTimers.get(id);
+      if (!entry) return;
+      clearTimeout(entry.timer);
+      dwellTimers.delete(id);
+    }
+
+    function clearAllDwell() {
+      for (const entry of dwellTimers.values()) {
+        clearTimeout(entry.timer);
+      }
+      dwellTimers.clear();
+    }
+
+    function enqueueItem(el, item) {
+      if (!item || !item.id || !isChannelActive()) return;
+      cancelDwell(item.id);
+      if (verdictById.has(item.id) || pendingIds.has(item.id) || queuedMap.has(item.id)) return;
+      queuedMap.set(item.id, item);
+      if (el && el.isConnected) {
+        renderVerdict(el, item.id, { pending: true });
+      }
+      scheduleFlush();
+    }
+
+    function scheduleDwell(el, item) {
+      if (!item || !item.id || !isChannelActive()) return;
+      if (verdictById.has(item.id) || pendingIds.has(item.id) || queuedMap.has(item.id)) return;
+      const existing = dwellTimers.get(item.id);
+      if (existing) {
+        existing.el = el;
+        existing.item = item;
+        return;
+      }
+      const entry = { el, item, timer: null };
+      entry.timer = setTimeout(() => {
+        dwellTimers.delete(item.id);
+        if (!isChannelActive()) return;
+        const curEl = entry.el;
+        if (!curEl || !curEl.isConnected || curEl.dataset.aislopId !== item.id) return;
+        if (!isElNearVisible(curEl)) return;
+        enqueueItem(curEl, entry.item);
+      }, VIEWPORT_DWELL_MS);
+      dwellTimers.set(item.id, entry);
+    }
+
     function processElement(el, forceQueue, pageContext) {
       if (!isChannelActive()) return;
 
@@ -590,6 +676,7 @@
       const item = adapter.extractItem(el, pageContext, chCfg);
       if (!item || !item.id) {
         if (el.dataset.aislopId) {
+          cancelDwell(el.dataset.aislopId);
           clearOverlay(el);
           delete el.dataset.aislopId;
           delete el.dataset.aislopKind;
@@ -598,6 +685,7 @@
       }
 
       if (el.dataset.aislopId && el.dataset.aislopId !== item.id) {
+        cancelDwell(el.dataset.aislopId);
         clearOverlay(el);
       }
       el.dataset.aislopId = item.id;
@@ -605,6 +693,7 @@
 
       if (item.localVerdict) {
         const hadVerdict = verdictById.has(item.id);
+        cancelDwell(item.id);
         queuedMap.delete(item.id);
         pendingIds.delete(item.id);
         verdictById.set(item.id, item.localVerdict);
@@ -616,18 +705,20 @@
       }
 
       if (verdictById.has(item.id)) {
+        cancelDwell(item.id);
         renderVerdict(el, item.id, verdictById.get(item.id));
         return;
       }
 
-      const near = typeof adapter.isNearVisible === 'function'
-        ? adapter.isNearVisible(el)
-        : defaultNearVisible(el);
+      if (forceQueue) {
+        enqueueItem(el, item);
+        return;
+      }
 
-      if ((forceQueue || near) && !pendingIds.has(item.id) && !queuedMap.has(item.id)) {
-        queuedMap.set(item.id, item);
-        renderVerdict(el, item.id, { pending: true });
-        scheduleFlush();
+      if (isElNearVisible(el)) {
+        scheduleDwell(el, item);
+      } else {
+        cancelDwell(item.id);
       }
     }
 
@@ -700,6 +791,15 @@
         scheduleFlush(queuePausedUntil - nowPre);
         return;
       }
+
+      for (const [qId] of queuedMap.entries()) {
+        const els = Array.from(elementsForId(qId));
+        if (els.length > 0 && !els.some(isElNearVisible)) {
+          queuedMap.delete(qId);
+          els.forEach(el => clearOverlay(el));
+        }
+      }
+      if (queuedMap.size === 0) return;
 
       const firstEntry = queuedMap.entries().next().value;
       if (!firstEntry) return;
@@ -838,8 +938,10 @@
     }
 
     function maybeEnqueueDeepCheck(item, verdict) {
-      if (typeof adapter.fetchItemDetail !== 'function') return;
-      if (item?.kind !== 'feed' || !item?.detailUrl) return;
+      const canFetchDetail = typeof adapter.fetchItemDetail === 'function' && Boolean(item?.detailUrl);
+      const canAttachVisual = Boolean(adapter.textFirstFeed) && Boolean(item?.imageUrl);
+      if (!canFetchDetail && !canAttachVisual) return;
+      if (item?.kind !== 'feed') return;
       if (getChannelSettings().deepCheckGrayZone === false) return;
       if (Date.now() < deepPausedUntil) return;
       if (!verdict || verdict.error || verdict.deepChecked || verdict.provider === 'local-rule') return;
@@ -874,17 +976,51 @@
           const [id, item] = nextEntry;
           deepQueue.delete(id);
 
-          if (deepAttemptedIds.has(id) || elementsForId(id).length === 0) {
+          const liveEls = Array.from(elementsForId(id));
+          if (deepAttemptedIds.has(id) || liveEls.length === 0) {
             continue;
           }
 
-          const now = Date.now();
-          while (deepFetchTimestamps.length > 0 && now - deepFetchTimestamps[0] >= 60000) {
-            deepFetchTimestamps.shift();
+          let workingItem = item;
+          if (!workingItem.imageUrl) {
+            const refreshed = adapter.extractItem(liveEls[0], adapter.getPageContext(), getChannelSettings());
+            if (refreshed?.imageUrl) {
+              workingItem = {
+                ...workingItem,
+                imageUrl: refreshed.imageUrl,
+                hasMedia: Boolean(refreshed.imageUrl)
+              };
+            }
           }
-          if (deepFetchTimestamps.length >= DEEP_CHECK_MAX_PER_MIN) {
-            const waitWindowMs = Math.max(250, 60000 - (now - deepFetchTimestamps[0]) + 100);
-            await new Promise(r => setTimeout(r, waitWindowMs));
+
+          const hasDetailFetcher =
+            typeof adapter.fetchItemDetail === 'function' && Boolean(workingItem?.detailUrl);
+          const hasVisualFallback = Boolean(adapter.textFirstFeed) && Boolean(workingItem?.imageUrl);
+
+          if (hasDetailFetcher) {
+            const now = Date.now();
+            while (deepFetchTimestamps.length > 0 && now - deepFetchTimestamps[0] >= 60000) {
+              deepFetchTimestamps.shift();
+            }
+            if (deepFetchTimestamps.length >= DEEP_CHECK_MAX_PER_MIN) {
+              const waitWindowMs = Math.max(250, 60000 - (now - deepFetchTimestamps[0]) + 100);
+              await new Promise(r => setTimeout(r, waitWindowMs));
+              if (
+                !isChannelActive() ||
+                getChannelSettings().deepCheckGrayZone === false ||
+                Date.now() < deepPausedUntil ||
+                elementsForId(id).length === 0
+              ) {
+                continue;
+              }
+            }
+
+            const gap = DEEP_CHECK_MIN_GAP_MS + Math.floor(Math.random() * DEEP_CHECK_JITTER_MS);
+            const sinceLast = Date.now() - lastDeepFetchAt;
+            if (lastDeepFetchAt > 0 && sinceLast < gap) {
+              await new Promise(r => setTimeout(r, gap - sinceLast));
+            }
+
             if (
               !isChannelActive() ||
               getChannelSettings().deepCheckGrayZone === false ||
@@ -895,51 +1031,55 @@
             }
           }
 
-          const gap = DEEP_CHECK_MIN_GAP_MS + Math.floor(Math.random() * DEEP_CHECK_JITTER_MS);
-          const sinceLast = Date.now() - lastDeepFetchAt;
-          if (lastDeepFetchAt > 0 && sinceLast < gap) {
-            await new Promise(r => setTimeout(r, gap - sinceLast));
-          }
-
-          if (
-            !isChannelActive() ||
-            getChannelSettings().deepCheckGrayZone === false ||
-            Date.now() < deepPausedUntil ||
-            elementsForId(id).length === 0
-          ) {
-            continue;
-          }
-
           const baseVerdict = verdictById.get(id);
           if (!baseVerdict || baseVerdict.error || baseVerdict.deepChecked) {
             continue;
           }
 
           deepAttemptedIds.add(id);
-          lastDeepFetchAt = Date.now();
-          deepFetchTimestamps.push(lastDeepFetchAt);
+          if (hasDetailFetcher) {
+            lastDeepFetchAt = Date.now();
+            deepFetchTimestamps.push(lastDeepFetchAt);
+          }
 
           const recheckingVerdict = { ...baseVerdict, rechecking: true };
           verdictById.set(id, recheckingVerdict);
           elementsForId(id).forEach(el => renderVerdict(el, id, recheckingVerdict));
 
-          const fetched = await adapter.fetchItemDetail(item);
-          if (!fetched?.ok) {
+          let detailExtra = {};
+          let hasNewEvidence = false;
+          if (hasDetailFetcher) {
+            const fetched = await adapter.fetchItemDetail(workingItem);
+            if (!fetched?.ok) {
+              if (fetched?.blocked) {
+                verdictById.set(id, baseVerdict);
+                elementsForId(id).forEach(el => renderVerdict(el, id, baseVerdict));
+                deepPausedUntil = Date.now() + DEEP_CHECK_PAUSE_MS;
+                deepQueue.clear();
+                noticeDismissed = false;
+                showNotice(
+                  'SlopStamp：检测到站点限流/验证，已暂停灰区正文复判 10 分钟（继续仅用封面+标题判定）'
+                );
+                break;
+              }
+              if (!hasVisualFallback) {
+                verdictById.set(id, baseVerdict);
+                elementsForId(id).forEach(el => renderVerdict(el, id, baseVerdict));
+                continue;
+              }
+            } else {
+              detailExtra = fetched.detail || {};
+              hasNewEvidence = true;
+            }
+          }
+
+          if (!hasNewEvidence && !hasVisualFallback) {
             verdictById.set(id, baseVerdict);
             elementsForId(id).forEach(el => renderVerdict(el, id, baseVerdict));
-            if (fetched?.blocked) {
-              deepPausedUntil = Date.now() + DEEP_CHECK_PAUSE_MS;
-              deepQueue.clear();
-              noticeDismissed = false;
-              showNotice(
-                'SlopStamp：检测到站点限流/验证，已暂停灰区正文复判 10 分钟（继续仅用封面+标题判定）'
-              );
-              break;
-            }
             continue;
           }
 
-          const enrichedItem = { ...item, ...fetched.detail };
+          const enrichedItem = { ...workingItem, ...detailExtra };
           try {
             const resp = await sendMessageWithWatchdog(
               {
@@ -982,6 +1122,7 @@
     function handleNavigationChange() {
       if (location.href === lastUrl) return;
       lastUrl = location.href;
+      clearAllDwell();
       queuedMap.clear();
       deepQueue.clear();
       meterDismissed = false;
@@ -1034,7 +1175,9 @@
           const pageContext = adapter.getPageContext();
           for (const entry of entries) {
             if (entry.isIntersecting) {
-              processElement(entry.target, true, pageContext);
+              processElement(entry.target, false, pageContext);
+            } else if (entry.target.dataset?.aislopId) {
+              cancelDwell(entry.target.dataset.aislopId);
             }
           }
         },
@@ -1084,6 +1227,7 @@
             prev.apiKeyJev !== settings.apiKeyJev;
 
           if (providerChanged) {
+            clearAllDwell();
             verdictById.clear();
             stampedOnceIds.clear();
             deepQueue.clear();
@@ -1102,6 +1246,7 @@
           }
         }
         if (changes.aislop_cache && Object.keys(changes.aislop_cache.newValue || {}).length === 0) {
+          clearAllDwell();
           verdictById.clear();
           stampedOnceIds.clear();
           deepQueue.clear();

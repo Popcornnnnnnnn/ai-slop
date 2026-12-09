@@ -105,6 +105,7 @@
     channelId: 'bilibili',
     hostClass: 'aislop-ch-bilibili',
     selector: '.bili-video-card, .video-page-card-small, .video-card',
+    textFirstFeed: true,
 
     getExtraClasses(_isAi, el) {
       return el && el.classList.contains('video-page-card-small') ? ['aislop-bili-compact'] : [];
@@ -261,12 +262,6 @@
         const imageUrl = normalizeImageUrl(
           coverImg?.currentSrc || coverImg?.getAttribute?.('src') || coverImg?.getAttribute?.('data-src') || ''
         );
-        if (coverImg && !imageUrl && !el.dataset.aislopWaitedImg) {
-          el.dataset.aislopWaitedImg = '1';
-          coverImg.addEventListener('load', () => scheduleObserveRef?.(), { once: true });
-          setTimeout(() => scheduleObserveRef?.(), 500);
-          return null;
-        }
 
         const hasAdBadge = Boolean(
           el.querySelector(

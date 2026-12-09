@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "SlopStamp",
   "short_name": "SlopStamp",
-  "version": "0.4.2",
-  "description": "Stamp AI slop, soft ads & shills on Xiaohongshu (小红书), Bilibili (B站) & X with a live SLOP seal — BYOK Gemini / Jev.",
+  "version": "0.4.3",
+  "description": "Stamp low-effort slop, soft ads, clickbait & shills on Xiaohongshu (小红书), Bilibili & X with a SLOP seal — BYOK Gemini/Jev.",
   "permissions": [
     "storage",
     "activeTab",

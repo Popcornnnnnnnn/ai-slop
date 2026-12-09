@@ -1,4 +1,4 @@
-import { listChannels } from './core/channel-registry.js';
+import { getChannel, listChannels } from './core/channel-registry.js';
 import {
   DEFAULT_SETTINGS,
   classifyApiError,
@@ -12,6 +12,7 @@ import {
 
 const SETTINGS_KEY = 'aislop_settings';
 const CACHE_KEY = 'aislop_cache';
+const CACHE_SCHEMA_VERSION = 'v3';
 const STATS_KEY = 'aislop_stats';
 const CACHE_MAX_ITEMS = 2000;
 const IMAGE_CACHE_MAX = 200;
@@ -191,7 +192,7 @@ function makeCacheKey(channelId, item, settings) {
   const auth = getActiveAuth(settings);
   const kind = item?.kind || 'comment';
   const fingerprint = hashText(`${item?.text || ''}|${item?.imageUrl || ''}`);
-  return `${channelId}|${kind}|${auth.provider}|${auth.model}|${item.id}|${fingerprint}`;
+  return `${CACHE_SCHEMA_VERSION}|${channelId}|${kind}|${auth.provider}|${auth.model}|${item.id}|${fingerprint}`;
 }
 
 function normalizeImageUrl(rawUrl) {
@@ -430,16 +431,24 @@ async function handleClassifyItems(payload) {
 
     const startedAt = Date.now();
     try {
-      const enrichedMisses =
-        auth.provider === 'gemini' && misses.some(it => it.imageUrl)
-          ? await Promise.all(
-              misses.map(async it => {
-                if (!it.imageUrl) return it;
-                const imageData = await fetchImageAsBase64(it.imageUrl);
-                return imageData ? { ...it, imageData } : it;
-              })
-            )
-          : misses;
+      const ch = getChannel(channelId);
+      const shouldAttachImage = item => {
+        if (auth.provider !== 'gemini' || !item?.imageUrl) return false;
+        if (item.kind !== 'feed') return true;
+        if (ch?.feedImageStrategy === 'text_first') {
+          return deepRecheck;
+        }
+        return true;
+      };
+      const enrichedMisses = misses.some(shouldAttachImage)
+        ? await Promise.all(
+            misses.map(async it => {
+              if (!shouldAttachImage(it)) return it;
+              const imageData = await fetchImageAsBase64(it.imageUrl);
+              return imageData ? { ...it, imageData } : it;
+            })
+          )
+        : misses;
       const { results: fresh, inputTokens } = await runPacedApiCall(() =>
         classifyThread(channelId, enrichedMisses, pageContext, settings)
       );

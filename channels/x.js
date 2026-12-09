@@ -84,6 +84,7 @@
     channelId: 'x',
     hostClass: 'aislop-ch-x',
     selector: 'article[data-testid="tweet"]',
+    textFirstFeed: true,
 
     getPageContext() {
       const m = location.pathname.match(/^\/([^/]+)\/status\/(\d+)/i);

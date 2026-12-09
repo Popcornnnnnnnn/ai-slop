@@ -64,6 +64,15 @@ test('channel registry resolves hosts and defaults accurately', () => {
 
   const defaults = normalizeSettings({});
   assert.equal(defaults.channels.x.scanFeed, true);
+  assert.equal(defaults.channels.x.deepCheckGrayZone, true);
+  assert.equal(defaults.channels.x.scanReplies, true);
+  assert.equal(CHANNELS.x.feedImageStrategy, 'text_first');
+  assert.equal(CHANNELS.xiaohongshu.feedImageStrategy, 'cover_first');
+  assert.equal(CHANNELS.bilibili.feedImageStrategy, 'text_first');
+  for (const ch of channels) {
+    assert.match(ch.feedPromptInstructions, /高质量\s*AI|高诚意\s*AI|高投入高价值/);
+    assert.match(ch.promptInstructions, /AI/);
+  }
   assert.equal(defaults.channels.xiaohongshu.scanFeed, true);
   assert.equal(defaults.channels.xiaohongshu.deepCheckGrayZone, true);
   assert.equal(defaults.channels.bilibili.scanFeed, true);
@@ -184,10 +193,12 @@ test('gemini-decision-1 formats channel-specific prompts for both X and Xiaohong
   assert.ok(captured[0].body.input.includes('蓝V: 是'));
   assert.ok(captured[0].body.input.includes('判定标准:'));
   assert.equal(captured[0].body.input.split(getChannel('x').promptInstructions).length - 1, 1);
-  assert.deepEqual(Object.keys(captured[0].body.questions), ['r1', 'r2']);
+  assert.deepEqual(Object.keys(captured[0].body.questions), ['r1', 'r1_cat', 'r2', 'r2_cat']);
   assert.equal(captured[0].body.questions.r1.type, 'noul');
+  assert.equal(captured[0].body.questions.r1_cat.type, 'choice');
   assert.ok(!captured[0].body.questions.r1.instructions.includes(getChannel('x').promptInstructions));
   assert.equal(xOut.results.x1.pct, 91);
+  assert.equal(xOut.results.x1.category, 'ai_slop');
   assert.equal(xOut.results.x2.pct, 11);
 
   const xhsOut = await classifyThread(
@@ -204,13 +215,13 @@ test('gemini-decision-1 formats channel-specific prompts for both X and Xiaohong
   assert.ok(captured[1].body.input.includes('层级: 二级回复'));
   assert.ok(captured[1].body.input.includes('IP: 广东'));
   assert.equal(captured[1].body.input.split(getChannel('xiaohongshu').promptInstructions).length - 1, 1);
-  assert.deepEqual(Object.keys(captured[1].body.questions), ['r1', 'r2']);
+  assert.deepEqual(Object.keys(captured[1].body.questions), ['r1', 'r1_cat', 'r2', 'r2_cat']);
   assert.equal(xhsOut.results.r1.pct, 91);
   assert.equal(xhsOut.results.r2.pct, 11);
 
-  // Batch size 6 splits 8 items into 6 + 2
-  assert.equal(THREAD_BATCH_SIZE, 6);
-  const eightItems = Array.from({ length: 8 }, (_, idx) => ({
+  // Batch size 12 splits 14 items into 12 + 2
+  assert.equal(THREAD_BATCH_SIZE, 12);
+  const fourteenItems = Array.from({ length: 14 }, (_, idx) => ({
     id: `m${idx + 1}`,
     authorName: `用户${idx + 1}`,
     isSubComment: false,
@@ -221,16 +232,17 @@ test('gemini-decision-1 formats channel-specific prompts for both X and Xiaohong
   const batchSizes = [];
   await classifyThread(
     'xiaohongshu',
-    eightItems,
+    fourteenItems,
     null,
     settings,
     async (_url, opts) => {
       const body = JSON.parse(opts.body);
-      const keys = Object.keys(body.questions);
+      const keys = Object.keys(body.questions).filter(k => !k.endsWith('_cat'));
       batchSizes.push(keys.length);
       const answers = {};
       keys.forEach((k, idx) => {
         answers[k] = { type: 'noul', noul: idx === 0 ? 0.8 : 0.1 };
+        answers[`${k}_cat`] = { type: 'choice', choice: idx === 0 ? 'fluff' : 'clean' };
       });
       return makeJsonResponse(200, {
         model: 'gemini-decision-1',
@@ -239,14 +251,14 @@ test('gemini-decision-1 formats channel-specific prompts for both X and Xiaohong
       });
     }
   );
-  assert.deepEqual(batchSizes, [6, 2]);
+  assert.deepEqual(batchSizes, [12, 2]);
 });
 
-test('multimodal outer-feed scoring batches at 4, attaches low-res images for Gemini, and degrades cleanly on Jev and HTTP 400', async () => {
+test('multimodal outer-feed scoring batches at 8, attaches low-res images for Gemini, and degrades cleanly on Jev and HTTP 400', async () => {
   resetApiPause();
-  assert.equal(FEED_BATCH_SIZE, 4);
+  assert.equal(FEED_BATCH_SIZE, 8);
   const sampleB64 = fs.readFileSync(path.join(ROOT_DIR, 'icons/icon16.png')).toString('base64');
-  const feedItems = Array.from({ length: 5 }, (_, idx) => ({
+  const feedItems = Array.from({ length: 9 }, (_, idx) => ({
     id: `xhs_feed_${idx + 1}`,
     kind: 'feed',
     authorName: `博主${idx + 1}`,
@@ -267,9 +279,12 @@ test('multimodal outer-feed scoring batches at 4, attaches low-res images for Ge
       const body = JSON.parse(opts.body);
       geminiRequests.push(body);
       const answers = {};
-      Object.keys(body.questions).forEach((k, i) => {
-        answers[k] = { type: 'noul', noul: i === 0 ? 0.92 : 0.08 };
-      });
+      Object.keys(body.questions)
+        .filter(k => !k.endsWith('_cat'))
+        .forEach((k, i) => {
+          answers[k] = { type: 'noul', noul: i === 0 ? 0.92 : 0.08 };
+          answers[`${k}_cat`] = { type: 'choice', choice: i === 0 ? 'clickbait' : 'clean' };
+        });
       return makeJsonResponse(200, {
         model: 'gemini-decision-1',
         answers,
@@ -278,16 +293,20 @@ test('multimodal outer-feed scoring batches at 4, attaches low-res images for Ge
     }
   );
   assert.equal(geminiRequests.length, 2);
-  assert.deepEqual(Object.keys(geminiRequests[0].questions), ['r1', 'r2', 'r3', 'r4']);
+  assert.deepEqual(
+    Object.keys(geminiRequests[0].questions),
+    ['r1', 'r1_cat', 'r2', 'r2_cat', 'r3', 'r3_cat', 'r4', 'r4_cat', 'r5', 'r5_cat', 'r6', 'r6_cat', 'r7', 'r7_cat', 'r8', 'r8_cat']
+  );
   assert.deepEqual(Object.keys(geminiRequests[1].questions), ['ai_slop', 'category']);
   assert.ok(Array.isArray(geminiRequests[0].input));
   assert.ok(Array.isArray(geminiRequests[1].input));
   const imgParts = geminiRequests[0].input.filter(p => p.type === 'image');
-  assert.equal(imgParts.length, 4);
+  assert.equal(imgParts.length, 8);
   assert.equal(imgParts[0].resolution, 'low');
   assert.equal(imgParts[0].mime_type, 'image/png');
   assert.ok(geminiRequests[0].input[0].text.includes(getChannel('xiaohongshu').feedPromptInstructions));
   assert.equal(gemOut.results.xhs_feed_1.pct, 92);
+  assert.equal(gemOut.results.xhs_feed_1.category, 'clickbait');
 
   // Jev falls back to text-only state string even if imageData is present
   let jevStateType = null;
@@ -814,15 +833,34 @@ test('classifyApiError, background pacing/telemetry, 429 auto-requeue, and popup
   assert.match(bgSrc, /runPacedApiCall/);
   assert.match(bgSrc, /getQuotaTelemetry/);
   assert.match(bgSrc, /rate_limit_cooldown/);
+  assert.match(bgSrc, /CACHE_SCHEMA_VERSION\s*=\s*'v3'/);
+  assert.match(bgSrc, /shouldAttachImage/);
+  assert.match(bgSrc, /feedImageStrategy === 'text_first'/);
 
   const engineSrc = fs.readFileSync(path.join(ROOT_DIR, 'core/overlay-engine.js'), 'utf8');
+  assert.match(engineSrc, /COMMENT_BATCH_LIMIT\s*=\s*12/);
+  assert.match(engineSrc, /FEED_BATCH_LIMIT\s*=\s*8/);
+  assert.match(engineSrc, /VIEWPORT_DWELL_MS\s*=\s*350/);
   assert.match(engineSrc, /MAX_INFLIGHT_BATCHES\s*=\s*2/);
   assert.match(engineSrc, /MAX_AUTO_RETRIES\s*=\s*2/);
   assert.match(engineSrc, /requeueForCooldown/);
+  assert.match(engineSrc, /cancelDwell/);
+  assert.match(engineSrc, /REASON_LABELS/);
+  assert.match(engineSrc, /textFirstFeed/);
+  assert.match(engineSrc, /干净 \$\{pct\}%/);
+  assert.match(engineSrc, /偏水/);
+  assert.ok(!/真人 \$\{pct\}%/.test(engineSrc));
   assert.match(engineSrc, /rate_limited/);
   assert.match(engineSrc, /quota_exhausted/);
 
+  const xSrc = fs.readFileSync(path.join(ROOT_DIR, 'channels/x.js'), 'utf8');
+  const biliSrc2 = fs.readFileSync(path.join(ROOT_DIR, 'channels/bilibili.js'), 'utf8');
+  assert.match(xSrc, /textFirstFeed:\s*true/);
+  assert.match(biliSrc2, /textFirstFeed:\s*true/);
+
   const popupHtml = fs.readFileSync(path.join(ROOT_DIR, 'popup.html'), 'utf8');
+  assert.match(popupHtml, /干净低分内容不显示绿色角标/);
+  assert.ok(!/真人低分/.test(popupHtml));
   assert.match(popupHtml, /id="statRpm"/);
   assert.match(popupHtml, /id="statTodayReq"/);
   assert.match(popupHtml, /id="statRateLimits"/);
