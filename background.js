@@ -265,6 +265,8 @@ async function fetchImageAsBase64(rawUrl) {
           const outBuf = await outBlob.arrayBuffer();
           encoded = { data: bytesToBase64(new Uint8Array(outBuf)), mimeType: 'image/jpeg' };
         }
+      } catch (_) {
+        // Fallback to raw image fast-pass below if OffscreenCanvas decoding fails on Firefox/Safari
       } finally {
         if (bitmap && typeof bitmap.close === 'function') bitmap.close();
       }

@@ -39,7 +39,9 @@ const els = {
   quotaStatus: document.getElementById('quotaStatus'),
   usageLink: document.getElementById('usageLink'),
   billingLink: document.getElementById('billingLink'),
-  clearCacheBtn: document.getElementById('clearCacheBtn')
+  clearCacheBtn: document.getElementById('clearCacheBtn'),
+  permBanner: document.getElementById('permBanner'),
+  grantPermBtn: document.getElementById('grantPermBtn')
 };
 
 let currentSettings = normalizeSettings(DEFAULT_SETTINGS);
@@ -357,7 +359,41 @@ async function refreshLiveStats() {
   } catch (_) {}
 }
 
+async function checkHostPermissions() {
+  if (!els.permBanner || !chrome.permissions?.contains) return;
+  try {
+    const manifest = chrome.runtime.getManifest?.() || {};
+    const origins = Array.isArray(manifest.host_permissions) ? manifest.host_permissions : [];
+    if (origins.length === 0) return;
+    const granted = await chrome.permissions.contains({ origins });
+    els.permBanner.hidden = Boolean(granted);
+  } catch (_) {
+    els.permBanner.hidden = true;
+  }
+}
+
+if (els.grantPermBtn) {
+  els.grantPermBtn.addEventListener('click', async () => {
+    if (!chrome.permissions?.request) return;
+    const manifest = chrome.runtime.getManifest?.() || {};
+    const origins = Array.isArray(manifest.host_permissions) ? manifest.host_permissions : [];
+    if (origins.length === 0) return;
+    try {
+      const ok = await chrome.permissions.request({ origins });
+      if (ok) {
+        els.permBanner.hidden = true;
+        setStatus('站点访问权限已授予，刷新页面即可生效', 'ok');
+      } else {
+        setStatus('未授予站点访问权限，请在浏览器扩展设置中开启', 'err');
+      }
+    } catch (err) {
+      setStatus(`权限请求失败: ${err?.message || err}`, 'err');
+    }
+  });
+}
+
 (async () => {
+  await checkHostPermissions();
   try {
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
     activeChannelId = detectChannelFromUrl(tabs?.[0]?.url || '');

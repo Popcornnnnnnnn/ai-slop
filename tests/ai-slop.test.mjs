@@ -866,4 +866,15 @@ test('classifyApiError, background pacing/telemetry, 429 auto-requeue, and popup
   assert.match(popupHtml, /id="statRateLimits"/);
   assert.match(popupHtml, /https:\/\/aistudio\.google\.com\/usage/);
   assert.match(popupHtml, /https:\/\/aistudio\.google\.com\/billing/);
+  assert.match(popupHtml, /id="permBanner"/);
+  assert.match(popupHtml, /id="grantPermBtn"/);
+
+  const popupSrc = fs.readFileSync(path.join(ROOT_DIR, 'popup.js'), 'utf8');
+  assert.match(popupSrc, /chrome\.permissions\?\.contains/);
+  assert.match(popupSrc, /chrome\.permissions\?\.request/);
+
+  const pkgSrc = fs.readFileSync(path.join(ROOT_DIR, 'scripts/package-release.sh'), 'utf8');
+  assert.match(pkgSrc, /slopstamp@popcornnn\.xyz/);
+  assert.match(pkgSrc, /data_collection_permissions/);
+  assert.match(pkgSrc, /websiteContent/);
 });

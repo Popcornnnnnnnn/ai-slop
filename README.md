@@ -2,7 +2,10 @@
 
 # SlopStamp
 
-Real-time **SLOP stamp** Chrome Extension (Manifest V3) for **Xiaohongshu (RedNote)**, **Bilibili (B站)**, and **X (Twitter)**.
+[![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install%20Now-4285F4?style=flat-square&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/slopstamp/hhikcjbcchcnapdbiacnopnbojhpaogk)
+[![Community: LINUX DO](https://img.shields.io/badge/Community-LINUX%20DO-FFB003?style=flat-square)](https://linux.do/)
+
+Real-time **SLOP stamp** browser extension (Manifest V3 — Chrome / Edge / Opera / Firefox / macOS Safari) for **Xiaohongshu (RedNote)**, **Bilibili (B站)**, and **X (Twitter)**.
 
 Bring one free **Google `gemini-decision-1`** (or TypeSafe `jev-latest`) API key, scroll through feeds and comment sections as usual, and watch **low-effort AI slop, commercial soft ads/sponsored promos, clickbait covers, zero-info fluff, shills, and engagement-bait templates** get slammed with a giant transparent **`SLOP`** rubber stamp (with crisp reason tags like `软广 / 标题党 / 洗稿 / 水评 / 托儿 / 引流` — while sparing high-effort AI creations and informative AI-assisted replies!). Complete with one-click peek (`掀开 / 盖回`), a live **page SLOP concentration meter**, optional synthesized rubber-stamp audio, and **screen-recording privacy blur**.
 
@@ -23,10 +26,18 @@ Bring one free **Google `gemini-decision-1`** (or TypeSafe `jev-latest`) API key
 
 ## Quick Install (30 Seconds)
 
-1. Download and unzip the latest release ([`slopstamp-v0.4.3.zip`](https://github.com/Popcornnnnnnnn/ai-slop/releases/latest)), or clone this repository (`Popcornnnnnnnn/ai-slop`).
-2. Open `chrome://extensions/` and enable **Developer mode** (top right).
-3. Click **Load unpacked** and select the `ai-slop` folder.
-4. Click the `SlopStamp` toolbar icon, create a free API key at [Google AI Studio](https://aistudio.google.com/apikey), paste it in, and save.
+### Option A — Chrome Web Store (Recommended for Chrome / Arc / Brave / Vivaldi / Opera)
+
+1. Install directly from the **[Chrome Web Store](https://chromewebstore.google.com/detail/slopstamp/hhikcjbcchcnapdbiacnopnbojhpaogk)**.
+2. Click the `SlopStamp` toolbar icon, create a free API key at [Google AI Studio](https://aistudio.google.com/apikey), paste it in, and save.
+
+### Option B — Manual / Other Browsers (Edge / Firefox / macOS Safari)
+
+1. Download the latest release from [GitHub Releases](https://github.com/Popcornnnnnnnn/ai-slop/releases/latest) (`slopstamp-v*.zip` for Chrome/Edge/Opera, `slopstamp-firefox-v*.zip` for Firefox), or clone this repository (`Popcornnnnnnnn/ai-slop`).
+2. **Chrome / Edge / Opera**: Open `chrome://extensions/` (or `edge://extensions/`), enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
+3. **Firefox**: Load the Firefox package in `about:debugging` (or install from Firefox AMO once approved) and click the one-click host-permission button in the popup.
+4. **macOS Safari**: Open [`safari/SlopStamp/SlopStamp.xcodeproj`](safari/SlopStamp/SlopStamp.xcodeproj) in Xcode to build the macOS Safari Web Extension app (or install via Mac App Store once approved).
+5. Click the `SlopStamp` toolbar icon, paste your free [Google AI Studio](https://aistudio.google.com/apikey) API key, and save.
 
 ## Project Structure
 
@@ -45,7 +56,9 @@ ai-slop/
 │   ├── xiaohongshu.js       # Xiaohongshu (RedNote) adapter & SSR detail parser
 │   └── bilibili.js          # Bilibili feed, Shadow DOM comment & view/detail adapter
 ├── scripts/
-│   └── package-release.sh   # Verifies tests/secrets & builds clean dist/slopstamp-v*.zip
+│   └── package-release.sh   # Verifies tests/secrets & builds Chromium + Firefox release zips
+├── safari/
+│   └── SlopStamp/           # macOS Safari Web Extension Xcode project
 └── tests/
     └── ai-slop.test.mjs     # Unit & static safety test suite
 ```
@@ -68,6 +81,8 @@ ai-slop/
 
 Planned next: Zhihu · Weibo.
 
-## License
+## Community & License
 
-[MIT](LICENSE)
+- **Chrome Web Store:** [SlopStamp](https://chromewebstore.google.com/detail/slopstamp/hhikcjbcchcnapdbiacnopnbojhpaogk)
+- **Community:** [LINUX DO](https://linux.do/)
+- **License:** [MIT](LICENSE)

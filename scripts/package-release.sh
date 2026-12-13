@@ -26,33 +26,73 @@ node -e "
 VERSION="$(node -e "console.log(JSON.parse(require('fs').readFileSync('manifest.json','utf8')).version)")"
 OUT_DIR="$ROOT_DIR/dist"
 OUT_ZIP="$OUT_DIR/slopstamp-v${VERSION}.zip"
-mkdir -p "$OUT_DIR"
+FIREFOX_ZIP="$OUT_DIR/slopstamp-firefox-v${VERSION}.zip"
+STORE_ASSETS_DIR="$OUT_DIR/store-assets"
+mkdir -p "$OUT_DIR" "$STORE_ASSETS_DIR"
 
 STAGE_DIR="$(mktemp -d)"
-trap 'rm -rf "$STAGE_DIR"' EXIT
+FIREFOX_STAGE_DIR="$(mktemp -d)"
+trap 'rm -rf "$STAGE_DIR" "$FIREFOX_STAGE_DIR"' EXIT
 
 for item in manifest.json background.js popup.html popup.js LICENSE core channels icons; do
   cp -R "$ROOT_DIR/$item" "$STAGE_DIR/$item"
+  cp -R "$ROOT_DIR/$item" "$FIREFOX_STAGE_DIR/$item"
 done
 
-find "$STAGE_DIR" -name '.DS_Store' -delete
+# Generate Firefox AMO MV3 manifest (gecko ID, mandatory data_collection_permissions, module event page)
+node -e "
+  const fs = require('fs');
+  const p = process.argv[1];
+  const m = JSON.parse(fs.readFileSync(p, 'utf8'));
+  m.background = {
+    scripts: ['background.js'],
+    type: 'module'
+  };
+  m.browser_specific_settings = {
+    gecko: {
+      id: 'slopstamp@popcornnn.xyz',
+      strict_min_version: '142.0',
+      data_collection_permissions: {
+        required: ['websiteContent']
+      }
+    }
+  };
+  fs.writeFileSync(p, JSON.stringify(m, null, 2) + '\n', 'utf8');
+" "$FIREFOX_STAGE_DIR/manifest.json"
 
-if find "$STAGE_DIR" -name 'local-config*' | grep -q .; then
-  echo "ERROR: local-config file found in staged build!" >&2
-  exit 1
-fi
+for dir in "$STAGE_DIR" "$FIREFOX_STAGE_DIR"; do
+  find "$dir" -name '.DS_Store' -delete
 
-if grep -rnE 'AIza[0-9A-Za-z_-]{20,}' "$STAGE_DIR"; then
-  echo "ERROR: API key literal detected in staged build!" >&2
-  exit 1
-fi
+  if find "$dir" -name 'local-config*' | grep -q .; then
+    echo "ERROR: local-config file found in staged build!" >&2
+    exit 1
+  fi
 
-rm -f "$OUT_ZIP"
+  if grep -rnE 'AIza[0-9A-Za-z_-]{20,}' "$dir"; then
+    echo "ERROR: API key literal detected in staged build!" >&2
+    exit 1
+  fi
+done
+
+rm -f "$OUT_ZIP" "$FIREFOX_ZIP"
 (
   cd "$STAGE_DIR"
   zip -rq "$OUT_ZIP" .
 )
+(
+  cd "$FIREFOX_STAGE_DIR"
+  zip -rq "$FIREFOX_ZIP" .
+)
 
-echo "Built $OUT_ZIP"
+# Generate crisp 300x300 Edge Add-ons store icon if assets/project-logo-256.png exists
+if command -v sips >/dev/null 2>&1 && [ -f "$ROOT_DIR/assets/project-logo-256.png" ]; then
+  sips -z 300 300 "$ROOT_DIR/assets/project-logo-256.png" --out "$STORE_ASSETS_DIR/edge-logo-300.png" >/dev/null
+fi
+
+echo "Built $OUT_ZIP (Chrome / Edge / Opera)"
 unzip -l "$OUT_ZIP"
 shasum -a 256 "$OUT_ZIP"
+
+echo "Built $FIREFOX_ZIP (Firefox AMO)"
+unzip -l "$FIREFOX_ZIP"
+shasum -a 256 "$FIREFOX_ZIP"

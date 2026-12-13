@@ -2,7 +2,10 @@
 
 # SlopStamp
 
-支持 **小红书**、**B站 (Bilibili)** 与 **X (Twitter)** 的实时 **`SLOP` 印章** Chrome 扩展（Manifest V3）。
+[![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-%E7%AB%8B%E5%8D%B3%E5%AE%89%E8%A3%85-4285F4?style=flat-square&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/slopstamp/hhikcjbcchcnapdbiacnopnbojhpaogk)
+[![开源社区: LINUX DO](https://img.shields.io/badge/Community-LINUX%20DO-FFB003?style=flat-square)](https://linux.do/)
+
+支持 **小红书**、**B站 (Bilibili)** 与 **X (Twitter)** 的实时 **`SLOP` 印章** 浏览器扩展（Manifest V3，覆盖 Chrome / Edge / Opera / Firefox / macOS Safari）。
 
 只需填入一份免费的 **Google `gemini-decision-1`**（或 TypeSafe `jev-latest`）API Key，正常刷首页信息流、视频推荐流与评论区，系统按 **“测水不测人”** 双轨口径自动识别 **低诚意 AI 洗稿 / 商业软广恰饭（如各品牌电脑/苹果 Mac 推荐带货）/ 夸张标题党 / 置顶蓝链 / 水军托儿 / 零信息废话**（同时**明确放行高诚意 AI 作品与有具体信息增量的 AI 辅助回复**），啪地盖上巨大的半透明红色 **`SLOP`** 橡胶大章并标注短因（`软广 / 标题党 / 洗稿 / 水评 / 托儿 / 引流`），支持一键「掀开 / 盖回」、页面 **SLOP 浓度悬浮条**、可选本地**盖章音效**与**录屏打码**。
 
@@ -23,10 +26,18 @@
 
 ## 30 秒快速安装
 
-1. 下载并解压最新 Release 包（[`slopstamp-v0.4.3.zip`](https://github.com/Popcornnnnnnnn/ai-slop/releases/latest)），或克隆本仓库（`Popcornnnnnnnn/ai-slop`）。
-2. 在 Chrome 地址栏打开 `chrome://extensions/`，开启右上角 **开发者模式**。
-3. 点击 **加载已解压的扩展程序**，选中 `ai-slop` 文件夹。
-4. 点击浏览器右上角 `SlopStamp` 图标，前往 [Google AI Studio](https://aistudio.google.com/apikey) 免费创建并粘贴 API Key，点保存即可开始使用。
+### 方式一：Chrome 网上应用店一键安装（推荐，适用于 Chrome / Arc / Brave / Vivaldi / Opera）
+
+1. 直接前往 **[Chrome Web Store · SlopStamp](https://chromewebstore.google.com/detail/slopstamp/hhikcjbcchcnapdbiacnopnbojhpaogk)** 一键安装。
+2. 点击浏览器右上角 `SlopStamp` 图标，前往 [Google AI Studio](https://aistudio.google.com/apikey) 免费创建并粘贴 API Key，点保存即可开始使用。
+
+### 方式二：离线包 / 其他浏览器（Edge / Firefox / macOS Safari）
+
+1. 在 [GitHub Releases](https://github.com/Popcornnnnnnnn/ai-slop/releases/latest) 下载对应安装包（Chrome / Edge / Opera 用 `slopstamp-v*.zip`，Firefox 用 `slopstamp-firefox-v*.zip`），或克隆本仓库（`Popcornnnnnnnn/ai-slop`）。
+2. **Chrome / Edge / Opera**：打开 `chrome://extensions/`（或 `edge://extensions/`），开启 **开发者模式**，点击 **加载已解压的扩展程序**，选中解压目录。
+3. **Firefox**：在 `about:debugging` 加载 Firefox 包（或待 AMO 过审后直装），在弹窗中点击「一键授予站点访问权限」。
+4. **macOS Safari**：在 Xcode 中打开 [`safari/SlopStamp/SlopStamp.xcodeproj`](safari/SlopStamp/SlopStamp.xcodeproj) 构建安装（或待 Mac App Store 过审后直装）。
+5. 点击浏览器右上角 `SlopStamp` 图标，粘贴免费的 [Google AI Studio](https://aistudio.google.com/apikey) API Key 并保存。
 
 ## 打包与自测
 
@@ -34,7 +45,7 @@
 ./scripts/package-release.sh
 ```
 
-脚本会自动运行全部单元测试与语法检查、校验不含 `local-config.json` 或硬编码密钥，并输出干净的 `dist/slopstamp-v<version>.zip`。开发期如需免重复输入 Key，可在本地根目录放置被 `.gitignore` 忽略的 `local-config.json`（参考 `local-config.example.json`）。隐私与数据声明见 [PRIVACY.md](PRIVACY.md)。
+脚本会自动运行全部单元测试与语法检查、校验不含 `local-config.json` 或硬编码密钥，并同步输出干净的 Chromium 包（`dist/slopstamp-v<version>.zip`）与 Firefox AMO 包（`dist/slopstamp-firefox-v<version>.zip`）。开发期如需免重复输入 Key，可在本地根目录放置被 `.gitignore` 忽略的 `local-config.json`（参考 `local-config.example.json`）。隐私与数据声明见 [PRIVACY.md](PRIVACY.md)。
 
 ## 新增站点渠道（3 步模板）
 
@@ -44,6 +55,8 @@
 
 后续计划：知乎 · 微博。
 
-## 开源协议
+## 开源社区与协议
 
-[MIT](LICENSE)
+- **Chrome Web Store**：[SlopStamp](https://chromewebstore.google.com/detail/slopstamp/hhikcjbcchcnapdbiacnopnbojhpaogk)
+- **开源社区**：[LINUX DO](https://linux.do/)
+- **开源协议**：[MIT](LICENSE)

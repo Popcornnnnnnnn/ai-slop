@@ -1,0 +1,87 @@
+{
+  "manifest_version": 3,
+  "name": "SlopStamp",
+  "short_name": "SlopStamp",
+  "version": "0.4.4",
+  "homepage_url": "https://github.com/Popcornnnnnnnn/ai-slop",
+  "description": "Stamp low-effort slop, soft ads, clickbait & shills on Xiaohongshu (小红书), Bilibili & X with a SLOP seal — BYOK Gemini/Jev.",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.typesafe.ai/*",
+    "https://*.xhscdn.com/*",
+    "https://*.xiaohongshu.com/*",
+    "https://x.com/*",
+    "https://twitter.com/*",
+    "https://pbs.twimg.com/*",
+    "https://*.twimg.com/*",
+    "https://*.bilibili.com/*",
+    "https://*.hdslb.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://x.com/*",
+        "https://twitter.com/*"
+      ],
+      "js": [
+        "core/overlay-engine.js",
+        "channels/x.js"
+      ],
+      "css": [
+        "core/overlay.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.xiaohongshu.com/*",
+        "https://xiaohongshu.com/*"
+      ],
+      "js": [
+        "core/overlay-engine.js",
+        "channels/xiaohongshu.js"
+      ],
+      "css": [
+        "core/overlay.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.bilibili.com/*",
+        "https://search.bilibili.com/*"
+      ],
+      "js": [
+        "core/overlay-engine.js",
+        "channels/bilibili.js"
+      ],
+      "css": [
+        "core/overlay.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "SlopStamp 设置",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

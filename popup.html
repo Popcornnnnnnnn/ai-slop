@@ -375,6 +375,18 @@
     font-weight: 600;
   }
   .quota-link:hover { border-color: var(--red); color: var(--red); }
+  .perm-banner {
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    border-radius: 10px;
+    padding: 9px 11px;
+    margin-bottom: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .perm-banner[hidden] { display: none; }
+  .perm-text { font-size: 11px; color: var(--fg); line-height: 1.4; }
 </style>
 </head>
 <body>
@@ -390,6 +402,11 @@
       <input type="checkbox" id="enabled" checked />
       <span class="slider-toggle"></span>
     </label>
+  </div>
+
+  <div class="perm-banner" id="permBanner" hidden>
+    <div class="perm-text">当前浏览器尚未授予小红书 / B站 / X 与 AI 接口访问权限，授权后即可自动盖章。</div>
+    <button type="button" class="btn primary" id="grantPermBtn">一键授予站点访问权限</button>
   </div>
 
   <div class="card">
@@ -422,7 +439,7 @@
     <div class="card-title">
       <span id="channelSectionTitle">已接入渠道（共享同一份 Key）</span>
       <span>
-        <span id="channelCountTag">2 个平台</span>
+        <span id="channelCountTag">3 个平台</span>
         <button type="button" class="text-toggle-btn" id="toggleAllChannelsBtn" hidden></button>
       </span>
     </div>

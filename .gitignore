@@ -2,3 +2,7 @@ local-config.json
 dist/
 .DS_Store
 *.zip
+*.xcarchive
+safari/build/
+xcuserdata/
+*.xcuserstate
