@@ -4,7 +4,7 @@
   "short_name": "SlopStamp",
   "version": "0.4.4",
   "homepage_url": "https://github.com/Popcornnnnnnnn/ai-slop",
-  "description": "Stamp low-effort slop, soft ads, clickbait & shills on Xiaohongshu (小红书), Bilibili & X with a SLOP seal — BYOK Gemini/Jev.",
+  "description": "Stamp slop, soft ads, clickbait & shills on Xiaohongshu, Bilibili & X with a SLOP seal — BYOK Gemini.",
   "permissions": [
     "storage",
     "activeTab",
