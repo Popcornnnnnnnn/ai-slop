@@ -7,6 +7,14 @@
 
 支持 **小红书**、**B站 (Bilibili)** 与 **X (Twitter)** 的实时 **`SLOP` 印章** 浏览器扩展（Manifest V3，覆盖 Chrome / Edge / Opera / Firefox / macOS Safari）。
 
+## 实机截图（真实原生页面 + 隐私打码）
+
+| 小红书真实信息流 | B站原生搜索页（官方广告 / 软广 / 干货对比） |
+| :---: | :---: |
+| ![小红书真实截图](assets/screenshots/01-xiaohongshu-real.png) | ![B站原生截图](assets/screenshots/02-bilibili-real.png) |
+| **X (Twitter) 真实信息流** | **v0.5.0 弹窗：免 Key 本地拦截 + 国内免梯免费 AI** |
+| ![X真实截图](assets/screenshots/03-x-real.png) | ![v0.5.0弹窗截图](assets/screenshots/04-popup-cn-direct.png) |
+
 **开箱即用，免翻墙直连**：
 - **免 Key 本地基础模式**：装上不填任何 Key 就能直接生效，本地规则秒标 B站/小红书/X 官方广告、置顶带货领券蓝链与明显引流评论（零网络外发）。
 - **国内免翻墙 AI 深度识别**：内置 **智谱 `GLM-4-Flash`（长期免费）**、**硅基流动**、**DeepSeek**、**阿里百炼 Qwen** 与任意 **OpenAI 兼容接口（豆包 / Ollama）** 预设，国内手机号 30 秒领免费 Key 即可直连；同时完整保留 **Google `gemini-decision-1`**（支持多模态封面联判）与 **TypeSafe `jev-latest`**。

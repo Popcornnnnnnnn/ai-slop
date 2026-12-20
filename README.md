@@ -7,6 +7,14 @@
 
 Real-time **SLOP stamp** browser extension (Manifest V3 — Chrome / Edge / Opera / Firefox / macOS Safari) for **Xiaohongshu (RedNote)**, **Bilibili (B站)**, and **X (Twitter)**.
 
+## Screenshots (Real Native UI, Privacy-Blurred)
+
+| Xiaohongshu (小红书) | Bilibili (B站) |
+| :---: | :---: |
+| ![Xiaohongshu real feed](assets/screenshots/01-xiaohongshu-real.png) | ![Bilibili real feed](assets/screenshots/02-bilibili-real.png) |
+| **X (Twitter)** | **v0.5.0 Popup — Zero-Key Local + China-Direct Free AI** |
+| ![X real feed](assets/screenshots/03-x-real.png) | ![v0.5.0 China-direct popup](assets/screenshots/04-popup-cn-direct.png) |
+
 Works out of the box with **zero-key local ad/coupon/spam rules**, and unlocks full AI soft-ad & clickbait detection with either **free China-direct OpenAI-compatible models** (**Zhipu `GLM-4-Flash` free tier**, **SiliconFlow**, **DeepSeek**, **Alibaba DashScope**, or any custom `/chat/completions` endpoint including Ollama) or **Google `gemini-decision-1`** (multimodal cover + text) / **TypeSafe `jev-latest`**. Scroll through feeds and comment sections as usual and watch **low-effort AI slop, commercial soft ads/sponsored promos, clickbait covers, zero-info fluff, shills, and engagement-bait templates** get slammed with a giant transparent **`SLOP`** rubber stamp (with crisp reason tags like `软广 / 标题党 / 洗稿 / 水评 / 托儿 / 引流` — while sparing high-effort AI creations and informative AI-assisted replies!). Complete with one-click peek (`掀开 / 盖回`), a live **page SLOP concentration meter**, optional synthesized rubber-stamp audio, and **screen-recording privacy blur**.
 
 ## Highlights
