@@ -10,17 +10,23 @@ node --test tests/ai-slop.test.mjs
 echo "Checking JS syntax..."
 find . -maxdepth 3 -name '*.js' -not -path './dist/*' -not -path './.git/*' -print0 | xargs -0 -n1 node --check
 
-echo "Verifying CWS manifest constraints & 128x128 icon..."
+echo "Verifying CWS / Edge / Safari manifest constraints & 128x128 icon..."
 node -e "
   const fs = require('fs');
   const m = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
   if (m.name !== 'SlopStamp') throw new Error('Expected manifest.name === SlopStamp, got ' + m.name);
   if (!m.description || m.description.length > 132) throw new Error('CWS description exceeds 132 chars: ' + (m.description || '').length);
+  const safariPath = 'safari/SlopStamp/SlopStamp Extension/Resources/manifest.json';
+  if (fs.existsSync(safariPath)) {
+    const sm = JSON.parse(fs.readFileSync(safariPath, 'utf8'));
+    if (sm.version !== m.version) throw new Error('Safari manifest version mismatch: ' + sm.version + ' vs ' + m.version);
+    if (!sm.description || sm.description.length > 112) throw new Error('Safari description exceeds 112 chars: ' + (sm.description || '').length);
+  }
   const icon128 = fs.readFileSync('icons/icon128.png');
   const w = icon128.readUInt32BE(16);
   const h = icon128.readUInt32BE(20);
   if (w !== 128 || h !== 128) throw new Error('icon128.png must be 128x128, got ' + w + 'x' + h);
-  console.log('CWS check OK: name=' + m.name + ', descLen=' + m.description.length + '/132, icon128=' + w + 'x' + h);
+  console.log('Store manifest check OK: name=' + m.name + ', version=' + m.version + ', descLen=' + m.description.length + '/112, icon128=' + w + 'x' + h);
 "
 
 VERSION="$(node -e "console.log(JSON.parse(require('fs').readFileSync('manifest.json','utf8')).version)")"

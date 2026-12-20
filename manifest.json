@@ -2,15 +2,19 @@
   "manifest_version": 3,
   "name": "SlopStamp",
   "short_name": "SlopStamp",
-  "version": "0.4.4",
+  "version": "0.5.0",
   "homepage_url": "https://github.com/Popcornnnnnnnn/ai-slop",
-  "description": "Stamp low-effort slop, soft ads, clickbait & shills on Xiaohongshu (小红书), Bilibili & X with a SLOP seal — BYOK Gemini/Jev.",
+  "description": "Stamp soft ads, clickbait & AI slop on Xiaohongshu, Bilibili & X — zero-key local rules + free CN/Gemini AI.",
   "permissions": [
     "storage",
     "activeTab",
     "scripting"
   ],
   "host_permissions": [
+    "https://open.bigmodel.cn/*",
+    "https://api.siliconflow.cn/*",
+    "https://api.deepseek.com/*",
+    "https://dashscope.aliyuncs.com/*",
     "https://generativelanguage.googleapis.com/*",
     "https://api.typesafe.ai/*",
     "https://*.xhscdn.com/*",
@@ -21,6 +25,11 @@
     "https://*.twimg.com/*",
     "https://*.bilibili.com/*",
     "https://*.hdslb.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
   ],
   "background": {
     "service_worker": "background.js",

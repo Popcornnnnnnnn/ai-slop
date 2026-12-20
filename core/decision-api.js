@@ -1,6 +1,8 @@
 /**
- * Unified Decisions API client for Google Gemini Decision 1 (gemini-decision-1)
- * and TypeSafe Jev (jev-latest), parameterized by channel registry definitions.
+ * Unified AI classification client supporting:
+ * 1. Domestic / OpenAI-compatible Chat Completions (Zhipu GLM-4-Flash free, SiliconFlow, DeepSeek, DashScope, Custom)
+ * 2. Google Gemini Decision 1 (gemini-decision-1)
+ * 3. TypeSafe Jev (jev-latest)
  */
 
 import { buildDefaultChannelSettings, getChannel, listChannels } from './channel-registry.js';
@@ -10,6 +12,68 @@ export const GEMINI_DECISION_MODEL = 'gemini-decision-1';
 export const JEV_DEFAULT_ENDPOINT = 'https://api.typesafe.ai/v1/systemone';
 export const JEV_DEFAULT_MODEL = 'jev-latest';
 
+export const OPENAI_DEFAULT_PRESET = 'zhipu';
+export const OPENAI_PRESETS = Object.freeze({
+  zhipu: Object.freeze({
+    id: 'zhipu',
+    name: '智谱 GLM-4-Flash（长期免费·免翻墙）',
+    endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
+    model: 'glm-4-flash',
+    keyPlaceholder: '智谱 API Key...',
+    keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys',
+    usageUrl: 'https://open.bigmodel.cn/finance-center/resource-package/package-mgmt',
+    billingUrl: 'https://open.bigmodel.cn/usercenter/apikeys',
+    costHint: 'GLM-4-Flash 长期免费 · 国内手机号 30 秒领 Key'
+  }),
+  siliconflow: Object.freeze({
+    id: 'siliconflow',
+    name: '硅基流动 SiliconFlow（免费额度·免翻墙）',
+    endpoint: 'https://api.siliconflow.cn/v1/chat/completions',
+    model: 'Qwen/Qwen2.5-7B-Instruct',
+    keyPlaceholder: 'sk-...',
+    keyUrl: 'https://cloud.siliconflow.cn/account/ak',
+    usageUrl: 'https://cloud.siliconflow.cn/expensebill',
+    billingUrl: 'https://cloud.siliconflow.cn/account/ak',
+    costHint: 'Qwen2.5-7B 免费 · 注册即送额度'
+  }),
+  deepseek: Object.freeze({
+    id: 'deepseek',
+    name: 'DeepSeek（官方直连·免翻墙）',
+    endpoint: 'https://api.deepseek.com/chat/completions',
+    model: 'deepseek-chat',
+    keyPlaceholder: 'sk-...',
+    keyUrl: 'https://platform.deepseek.com/api_keys',
+    usageUrl: 'https://platform.deepseek.com/usage',
+    billingUrl: 'https://platform.deepseek.com/top_up',
+    costHint: '官方直连 · 成本极低'
+  }),
+  dashscope: Object.freeze({
+    id: 'dashscope',
+    name: '阿里百炼 Qwen（国内直连·免翻墙）',
+    endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
+    model: 'qwen-turbo',
+    keyPlaceholder: 'sk-...',
+    keyUrl: 'https://bailian.console.aliyun.com/?apiKey=1',
+    usageUrl: 'https://bailian.console.aliyun.com/',
+    billingUrl: 'https://bailian.console.aliyun.com/?apiKey=1',
+    costHint: '新人免费额度 · 极速响应'
+  }),
+  custom: Object.freeze({
+    id: 'custom',
+    name: '自定义 OpenAI 兼容接口（豆包 / Ollama / 中转）',
+    endpoint: 'https://api.openai.com/v1/chat/completions',
+    model: 'gpt-4o-mini',
+    keyPlaceholder: 'sk-... 或自定义 Token',
+    keyUrl: '',
+    usageUrl: '',
+    billingUrl: '',
+    costHint: '任意 /chat/completions 接口均可接入'
+  })
+});
+
+export const OPENAI_DEFAULT_ENDPOINT = OPENAI_PRESETS[OPENAI_DEFAULT_PRESET].endpoint;
+export const OPENAI_DEFAULT_MODEL = OPENAI_PRESETS[OPENAI_DEFAULT_PRESET].model;
+
 export const THREAD_BATCH_SIZE = 12;
 export const FEED_BATCH_SIZE = 8;
 export const SINGLE_INPUT_MAX_CHARS = 3500;
@@ -18,7 +82,11 @@ export const AUTH_PAUSE_MS = 3 * 60 * 1000;
 
 export const DEFAULT_SETTINGS = Object.freeze({
   enabled: true,
-  provider: 'gemini',
+  provider: 'openai',
+  openaiPreset: OPENAI_DEFAULT_PRESET,
+  apiKeyOpenai: '',
+  modelOpenai: OPENAI_DEFAULT_MODEL,
+  endpointOpenai: OPENAI_DEFAULT_ENDPOINT,
   apiKeyGemini: '',
   apiKeyJev: '',
   modelGemini: GEMINI_DECISION_MODEL,
@@ -54,12 +122,33 @@ export function normalizeSettings(raw = {}) {
     mergedChannels[ch.id] = entry;
   }
 
+  const presetId = OPENAI_PRESETS[raw?.openaiPreset] ? raw.openaiPreset : OPENAI_DEFAULT_PRESET;
+  const preset = OPENAI_PRESETS[presetId];
+  const apiKeyOpenai = String(raw?.apiKeyOpenai || '').trim();
+  const apiKeyGemini = String(raw?.apiKeyGemini || '').trim();
+  const apiKeyJev = String(raw?.apiKeyJev || '').trim();
+
+  let provider;
+  if (raw?.provider === 'openai' || raw?.provider === 'gemini' || raw?.provider === 'jev') {
+    provider = raw.provider;
+  } else if (apiKeyGemini && !apiKeyOpenai) {
+    provider = 'gemini';
+  } else if (apiKeyJev && !apiKeyOpenai) {
+    provider = 'jev';
+  } else {
+    provider = DEFAULT_SETTINGS.provider;
+  }
+
   const thresholdNum = Number(raw?.threshold ?? DEFAULT_SETTINGS.threshold);
   return {
     enabled: raw?.enabled !== undefined ? Boolean(raw.enabled) : DEFAULT_SETTINGS.enabled,
-    provider: raw?.provider === 'jev' ? 'jev' : 'gemini',
-    apiKeyGemini: String(raw?.apiKeyGemini || '').trim(),
-    apiKeyJev: String(raw?.apiKeyJev || '').trim(),
+    provider,
+    openaiPreset: presetId,
+    apiKeyOpenai,
+    modelOpenai: String(raw?.modelOpenai || preset.model).trim() || preset.model,
+    endpointOpenai: String(raw?.endpointOpenai || preset.endpoint).trim() || preset.endpoint,
+    apiKeyGemini,
+    apiKeyJev,
     modelGemini: String(raw?.modelGemini || GEMINI_DECISION_MODEL).trim() || GEMINI_DECISION_MODEL,
     modelJev: String(raw?.modelJev || JEV_DEFAULT_MODEL).trim() || JEV_DEFAULT_MODEL,
     endpointGemini: String(raw?.endpointGemini || GEMINI_DECISION_ENDPOINT).trim() || GEMINI_DECISION_ENDPOINT,
@@ -79,8 +168,13 @@ export function normalizeSettings(raw = {}) {
 export function mergeLocalDefaults(settings, localCfg = {}) {
   const merged = normalizeSettings(settings);
   let changed = false;
+  const openaiKey = String(localCfg?.apiKeyOpenai || '').trim();
   const gemKey = String(localCfg?.apiKeyGemini || '').trim();
   const jevKey = String(localCfg?.apiKeyJev || '').trim();
+  if (!merged.apiKeyOpenai && openaiKey) {
+    merged.apiKeyOpenai = openaiKey;
+    changed = true;
+  }
   if (!merged.apiKeyGemini && gemKey) {
     merged.apiKeyGemini = gemKey;
     changed = true;
@@ -89,15 +183,31 @@ export function mergeLocalDefaults(settings, localCfg = {}) {
     merged.apiKeyJev = jevKey;
     changed = true;
   }
+  if (changed && !merged.apiKeyOpenai && merged.provider === 'openai' && merged.apiKeyGemini) {
+    merged.provider = 'gemini';
+  }
   return { settings: merged, changed };
 }
 
 export function getActiveAuth(settings) {
   const s = normalizeSettings(settings);
+  if (s.provider === 'openai') {
+    return {
+      provider: 'openai',
+      preset: s.openaiPreset,
+      apiKey: s.apiKeyOpenai,
+      model: s.modelOpenai,
+      endpoint: s.endpointOpenai
+    };
+  }
   if (s.provider === 'jev') {
     return { provider: 'jev', apiKey: s.apiKeyJev, model: s.modelJev, endpoint: s.endpointJev };
   }
   return { provider: 'gemini', apiKey: s.apiKeyGemini, model: s.modelGemini, endpoint: s.endpointGemini };
+}
+
+export function hasActiveApiKey(settings) {
+  return Boolean(getActiveAuth(settings).apiKey);
 }
 
 function requireChannel(channelId) {
@@ -292,6 +402,229 @@ async function readApiError(res) {
   return raw.slice(0, 220) || `HTTP ${res.status}`;
 }
 
+export function parseOpenAIJsonContent(rawText) {
+  let text = String(rawText || '').trim();
+  if (!text) return null;
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced) text = fenced[1].trim();
+  try {
+    return JSON.parse(text);
+  } catch (_) {}
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start !== -1 && end > start) {
+    try {
+      return JSON.parse(text.slice(start, end + 1));
+    } catch (_) {}
+  }
+  return null;
+}
+
+function buildOpenAIChatMessages(stateText, questions) {
+  const qKeys = Object.keys(questions || {});
+  if (qKeys.length === 1 && qKeys[0] === 'ping_test') {
+    return [
+      {
+        role: 'system',
+        content: '你是严格 JSON 分类器。只输出合法 JSON 对象，不要输出任何额外解释或 Markdown。'
+      },
+      {
+        role: 'user',
+        content: `${stateText}\n\n请仅输出 JSON：{"ping_test": 0.95}`
+      }
+    ];
+  }
+
+  if (questions?.ai_slop) {
+    const categories = Object.keys(questions?.category?.criteria || {});
+    const allowed = categories.length > 0 ? categories.join(' | ') : 'ad | clickbait | slop_gen | fluff | shill | spam | clean';
+    const instr = String(questions.ai_slop.instructions || '').trim();
+    return [
+      {
+        role: 'system',
+        content:
+          '你是严格 JSON 内容质量判别器（测水不测人）。只输出一个合法 JSON 对象，禁止输出 Markdown 或解释。\n' +
+          '输出格式：{"ai_slop": <0到1之间小数>, "category": "<可选标签之一>"}。\n' +
+          `可选 category 标签：${allowed}`
+      },
+      {
+        role: 'user',
+        content: `判定标准：\n${instr}\n\n待判定内容：\n${stateText}\n\n请严格按 JSON 格式返回。`
+      }
+    ];
+  }
+
+  const itemKeys = qKeys.filter(k => !k.endsWith('_cat'));
+  const sampleCatQ = questions[`${itemKeys[0]}_cat`];
+  const categories = Object.keys(sampleCatQ?.criteria || {});
+  const allowed = categories.length > 0 ? categories.join(' | ') : 'ad | clickbait | slop_gen | fluff | shill | spam | clean';
+  const schemaPreview = itemKeys
+    .slice(0, 2)
+    .map(k => `"${k}":{"p":0.15,"c":"clean"}`)
+    .join(',');
+
+  return [
+    {
+      role: 'system',
+      content:
+        '你是严格 JSON 批量内容质量判别器（测水不测人）。只输出一个合法 JSON 对象，禁止输出 Markdown 或多余文字。\n' +
+        `必须为以下每一个编号输出条目：${itemKeys.join(', ')}。\n` +
+        `每项格式为 {"p": <0到1小数，表示属于低诚意软广/标题党/洗稿/水军/引流的概率>, "c": "<标签>"}。\n` +
+        `高诚意 AI 作品或有具体参数/实测增量的内容请给低分并标 clean。\n` +
+        `可选标签 c：${allowed}。\n` +
+        `示例：{${schemaPreview}}`
+    },
+    {
+      role: 'user',
+      content: `${stateText}\n\n请仅为 [${itemKeys.join(', ')}] 返回严格 JSON 对象。`
+    }
+  ];
+}
+
+function normalizeOpenAIAnswers(parsed, questions) {
+  const answers = {};
+  if (!parsed || typeof parsed !== 'object') return answers;
+  const src = parsed.answers && typeof parsed.answers === 'object' ? parsed.answers : parsed;
+
+  if (questions?.ping_test) {
+    const val = src.ping_test ?? src.p ?? src.score ?? src.ai_slop;
+    const p = clamp01(Number(val));
+    if (p != null) answers.ping_test = { type: 'noul', noul: p };
+    return answers;
+  }
+
+  if (questions?.ai_slop) {
+    const rawScore = src.ai_slop ?? src.p ?? src.score ?? src.probability;
+    const p = clamp01(Number(typeof rawScore === 'object' ? (rawScore?.p ?? rawScore?.score ?? rawScore?.noul) : rawScore));
+    if (p != null) answers.ai_slop = { type: 'noul', noul: p };
+    const cat = src.category ?? src.c ?? (typeof rawScore === 'object' ? rawScore?.c : null);
+    if (typeof cat === 'string' && cat.trim()) {
+      answers.category = { type: 'choice', choice: cat.trim() };
+    }
+    return answers;
+  }
+
+  const itemKeys = Object.keys(questions || {}).filter(k => !k.endsWith('_cat'));
+  for (const k of itemKeys) {
+    const entry = src[k];
+    if (entry == null) continue;
+    if (typeof entry === 'number' || typeof entry === 'string') {
+      const p = clamp01(Number(entry));
+      if (p != null) answers[k] = { type: 'noul', noul: p };
+      const cat = src[`${k}_cat`];
+      if (typeof cat === 'string' && cat.trim()) {
+        answers[`${k}_cat`] = { type: 'choice', choice: cat.trim() };
+      }
+      continue;
+    }
+    if (typeof entry === 'object') {
+      const p = clamp01(Number(entry.p ?? entry.score ?? entry.probability ?? entry.noul ?? entry.ai_slop));
+      if (p != null) answers[k] = { type: 'noul', noul: p };
+      const cat = entry.c ?? entry.category ?? entry.choice ?? src[`${k}_cat`];
+      if (typeof cat === 'string' && cat.trim()) {
+        answers[`${k}_cat`] = { type: 'choice', choice: cat.trim() };
+      }
+    }
+  }
+  return answers;
+}
+
+async function postOpenAIChatDecision(stateText, questions, auth, fetchImpl, timeoutMs) {
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${auth.apiKey}`
+  };
+  const messages = buildOpenAIChatMessages(stateText, questions);
+  const itemCount = Object.keys(questions || {}).filter(k => !k.endsWith('_cat')).length;
+  const maxTokens = Math.min(900, Math.max(120, itemCount * 42 + 60));
+
+  const makeBody = withJsonFormat => {
+    const body = {
+      model: auth.model,
+      messages,
+      temperature: 0.1,
+      max_tokens: maxTokens
+    };
+    if (withJsonFormat) {
+      body.response_format = { type: 'json_object' };
+    }
+    return body;
+  };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(timeoutMs, 18000));
+  let useJsonFormat = true;
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const res = await fetchImpl(auth.endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(makeBody(useJsonFormat)),
+        signal: controller.signal
+      });
+      if (res.status === 400 && useJsonFormat) {
+        const detail = await readApiError(res);
+        if (/response_format|json_object|unsupported/i.test(detail)) {
+          useJsonFormat = false;
+          continue;
+        }
+        throw new Error(`http_400 ${detail}`);
+      }
+      if (res.status === 429 || res.status >= 500) {
+        if (attempt < 1) {
+          await new Promise(r => setTimeout(r, 600 * (attempt + 1)));
+          continue;
+        }
+        const detail = await readApiError(res);
+        let retryTag = '';
+        const hdrRetry = res.headers?.get?.('retry-after');
+        const hdrSec = Number(hdrRetry);
+        if (Number.isFinite(hdrSec) && hdrSec > 0) {
+          retryTag = ` [retryAfter=${Math.ceil(hdrSec)}s]`;
+        }
+        throw new Error(`http_${res.status} ${detail}${retryTag}`);
+      }
+      if (!res.ok) {
+        const detail = await readApiError(res);
+        const reason = `http_${res.status} ${detail}`;
+        if (res.status === 401 || res.status === 403) {
+          apiPause = {
+            until: Date.now() + AUTH_PAUSE_MS,
+            reason: `API Key 无效或无权限（${res.status}）`
+          };
+        }
+        throw new Error(reason);
+      }
+      apiPause = null;
+      const rawJson = await res.json();
+      const content = rawJson?.choices?.[0]?.message?.content;
+      const contentText = Array.isArray(content)
+        ? content.map(part => part?.text || '').join('\n')
+        : String(content || '');
+      const parsed = parseOpenAIJsonContent(contentText);
+      const answers = normalizeOpenAIAnswers(parsed, questions);
+      const inputTokens = Number(rawJson?.usage?.prompt_tokens ?? rawJson?.usage?.input_tokens ?? 0) || 0;
+      const outputTokens = Number(rawJson?.usage?.completion_tokens ?? rawJson?.usage?.output_tokens ?? 0) || 0;
+      return {
+        json: {
+          model: rawJson?.model || auth.model,
+          answers,
+          usage: {
+            total_input_tokens: inputTokens,
+            total_output_tokens: outputTokens
+          }
+        },
+        provider: 'openai',
+        model: rawJson?.model || auth.model,
+        inputTokens
+      };
+    }
+    throw new Error('api_retry_exhausted');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function postDecision(inputPayload, questions, settings, fetchImpl = fetch, timeoutMs = 12000) {
   if (apiPause && Date.now() < apiPause.until) {
     throw new Error(`api_paused: ${apiPause.reason}`);
@@ -299,6 +632,14 @@ export async function postDecision(inputPayload, questions, settings, fetchImpl 
   const auth = getActiveAuth(settings);
   if (!auth.apiKey) {
     throw new Error('missing_api_key');
+  }
+
+  const stateText = Array.isArray(inputPayload)
+    ? inputPayload.filter(p => p?.type === 'text').map(p => p.text).join('\n')
+    : inputPayload;
+
+  if (auth.provider === 'openai') {
+    return postOpenAIChatDecision(stateText, questions, auth, fetchImpl, timeoutMs);
   }
 
   const isGemini = auth.provider === 'gemini';
@@ -309,9 +650,6 @@ export async function postDecision(inputPayload, questions, settings, fetchImpl 
     headers.Authorization = `Bearer ${auth.apiKey}`;
   }
 
-  const stateText = Array.isArray(inputPayload)
-    ? inputPayload.filter(p => p?.type === 'text').map(p => p.text).join('\n')
-    : inputPayload;
   const payload = isGemini
     ? { model: auth.model, input: inputPayload, questions }
     : { model: auth.model, state: stateText, questions };

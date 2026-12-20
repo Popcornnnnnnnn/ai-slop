@@ -127,7 +127,7 @@ async function runPacedApiCall(fn) {
 
 function redactError(msg, settings) {
   let text = String(msg || '');
-  for (const secret of [settings?.apiKeyGemini, settings?.apiKeyJev]) {
+  for (const secret of [settings?.apiKeyOpenai, settings?.apiKeyGemini, settings?.apiKeyJev]) {
     const trimmed = String(secret || '').trim();
     if (trimmed) {
       text = text.split(trimmed).join('[redacted]');
@@ -192,7 +192,8 @@ function makeCacheKey(channelId, item, settings) {
   const auth = getActiveAuth(settings);
   const kind = item?.kind || 'comment';
   const fingerprint = hashText(`${item?.text || ''}|${item?.imageUrl || ''}`);
-  return `${CACHE_SCHEMA_VERSION}|${channelId}|${kind}|${auth.provider}|${auth.model}|${item.id}|${fingerprint}`;
+  const scope = auth.provider === 'openai' ? `${auth.provider}:${hashText(auth.endpoint)}` : auth.provider;
+  return `${CACHE_SCHEMA_VERSION}|${channelId}|${kind}|${scope}|${auth.model}|${item.id}|${fingerprint}`;
 }
 
 function normalizeImageUrl(rawUrl) {
@@ -391,7 +392,7 @@ async function handleClassifyItems(payload) {
 
   const auth = getActiveAuth(settings);
   if (!auth.apiKey) {
-    return { ok: false, error: 'missing_api_key', provider: auth.provider, results: {}, stats };
+    return { ok: false, error: 'missing_api_key', localMode: true, provider: auth.provider, results: {}, stats };
   }
 
   const items = Array.isArray(payload?.items) ? payload.items : [];

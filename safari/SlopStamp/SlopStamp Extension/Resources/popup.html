@@ -131,8 +131,8 @@
   .text-toggle-btn:hover { text-decoration: underline; }
   .tabs {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
     margin-bottom: 10px;
   }
   .tab-btn {
@@ -140,11 +140,12 @@
     border: 1px solid var(--border);
     background: var(--input-bg);
     color: var(--muted);
-    padding: 6px 8px;
+    padding: 6px 5px;
     border-radius: 7px;
     font-size: 11px;
     font-weight: 600;
     cursor: pointer;
+    white-space: nowrap;
   }
   .tab-btn.active {
     background: var(--red-soft);
@@ -165,7 +166,7 @@
     font-weight: 500;
   }
   .row-label a:hover { text-decoration: underline; }
-  input[type="password"], input[type="text"] {
+  input[type="password"], input[type="text"], select {
     width: 100%;
     padding: 7px 9px;
     border-radius: 7px;
@@ -177,7 +178,23 @@
     outline: none;
     margin-bottom: 8px;
   }
-  input[type="password"]:focus, input[type="text"]:focus { border-color: var(--red); }
+  select {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+    cursor: pointer;
+  }
+  input[type="password"]:focus, input[type="text"]:focus, select:focus { border-color: var(--red); }
+  .local-mode-badge {
+    font-size: 10.5px;
+    color: var(--fg);
+    background: rgba(34, 197, 94, 0.11);
+    border: 1px solid rgba(34, 197, 94, 0.35);
+    border-radius: 7px;
+    padding: 6px 8px;
+    margin-bottom: 9px;
+    line-height: 1.45;
+  }
+  .local-mode-badge[hidden] { display: none; }
+  .field-group[hidden] { display: none; }
   .btn-row { display: flex; gap: 8px; }
   .btn {
     flex: 1;
@@ -410,23 +427,50 @@
   </div>
 
   <div class="card">
+    <div class="local-mode-badge" id="localModeBadge" hidden>
+      <strong>免 Key 本地基础模式已生效</strong>：已自动拦截 B站/小红书/X 广告、置顶带货蓝链与明显引流。填入下方免费国内 Key 可解锁 AI 深度识别软广与标题党。
+    </div>
+
     <div class="tabs">
-      <button type="button" class="tab-btn active" data-provider="gemini">Gemini Decision 1</button>
+      <button type="button" class="tab-btn active" data-provider="openai">国内直连 (免梯)</button>
+      <button type="button" class="tab-btn" data-provider="gemini">Gemini Decision</button>
       <button type="button" class="tab-btn" data-provider="jev">TypeSafe Jev</button>
     </div>
 
-    <div class="row-label">
-      <span id="keyLabel">Google AI Studio API Key</span>
-      <a id="keyHelpLink" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">创建/复制 Key ↗</a>
+    <div class="field-group" id="presetGroup">
+      <div class="row-label">
+        <span>国内免费 / 兼容平台</span>
+        <span style="font-weight:400;color:var(--muted)">免翻墙直连</span>
+      </div>
+      <select id="openaiPreset">
+        <option value="zhipu">智谱 GLM-4-Flash（长期免费·推荐）</option>
+        <option value="siliconflow">硅基流动 SiliconFlow（免费额度）</option>
+        <option value="deepseek">DeepSeek（官方直连）</option>
+        <option value="dashscope">阿里百炼 Qwen（国内直连）</option>
+        <option value="custom">自定义 OpenAI 兼容接口（豆包/Ollama）</option>
+      </select>
     </div>
-    <input type="password" id="apiKey" placeholder="AIza..." autocomplete="off" />
-    <div style="font-size:10px;color:var(--muted);margin:-4px 0 8px;">1 分钟上手：点右上角链接免费创建 Key，填入后仅存本地浏览器。</div>
+
+    <div class="row-label">
+      <span id="keyLabel">智谱 BigModel API Key</span>
+      <a id="keyHelpLink" href="https://open.bigmodel.cn/usercenter/apikeys" target="_blank" rel="noreferrer">免费领 Key ↗</a>
+    </div>
+    <input type="password" id="apiKey" placeholder="智谱 API Key..." autocomplete="off" />
+    <div id="keyTip" style="font-size:10px;color:var(--muted);margin:-4px 0 8px;">30 秒上手：点右上角免费创建 Key，填入后仅存本地浏览器、直连模型接口。</div>
 
     <div class="row-label">
       <span>模型名</span>
-      <span style="font-weight:400;color:var(--muted)" id="costHint">免费层可用 / 输出 $0</span>
+      <span style="font-weight:400;color:var(--muted)" id="costHint">GLM-4-Flash 长期免费 · 免翻墙</span>
     </div>
-    <input type="text" id="modelName" value="gemini-decision-1" />
+    <input type="text" id="modelName" value="glm-4-flash" />
+
+    <div class="field-group" id="endpointGroup">
+      <div class="row-label">
+        <span>接口地址 (Chat Completions URL)</span>
+        <span style="font-weight:400;color:var(--muted)">预设自动填充</span>
+      </div>
+      <input type="text" id="endpointUrl" value="https://open.bigmodel.cn/api/paas/v4/chat/completions" placeholder="https://.../v1/chat/completions" />
+    </div>
 
     <div class="btn-row">
       <button type="button" class="btn primary" id="saveBtn">保存配置</button>

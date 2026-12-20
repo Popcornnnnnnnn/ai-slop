@@ -225,7 +225,15 @@
           (idMatch ? idMatch[1] : '') ||
           hashText(`${authorName}|${title}|${imageUrl}`);
         const detailUrl = /^\/(?:explore|discovery\/item)\//i.test(href) ? href : '';
-        return {
+        const hasAdDom = Boolean(
+          el.querySelector('.ad-tag, [class*="ad-badge"], [class*="sponsor"], [data-ad="true"]')
+        );
+        const hasAdText = Array.from(el.querySelectorAll('span, div')).some(node => {
+          if (node.children.length > 0) return false;
+          const t = (node.innerText || node.textContent || '').trim();
+          return /^(广告|赞助|薯条推广|品牌合作)$/.test(t);
+        });
+        const baseFeed = {
           id: `xhs_feed_${noteId}`,
           noteId,
           kind: 'feed',
@@ -236,6 +244,14 @@
           imageUrl,
           detailUrl
         };
+        if (hasAdDom || hasAdText) {
+          baseFeed.localVerdict = {
+            pct: 99,
+            category: 'official_ad',
+            provider: 'local-rule'
+          };
+        }
+        return baseFeed;
       }
 
       const authorEl = el.querySelector('.author a.name, .author .name');
@@ -262,7 +278,11 @@
       const rawId = el.id ? el.id.replace(/^comment-/, '') : '';
       const id = rawId || `xhs_${hashText(`${authorName}|${text}`)}`;
 
-      return {
+      const isLocalSpamComment =
+        /(?:加[vV微]|vx[:：]?\s*[a-zA-Z0-9_-]{5,}|私信领|主页看.{0,6}资料|点击头像.{0,6}领|扣\s*1\s*(?:发你|领|安排)|有偿代|免费领教程)/.test(
+          text
+        );
+      const commentItem = {
         id,
         kind: 'comment',
         authorName,
@@ -271,6 +291,14 @@
         text,
         hasMedia
       };
+      if (isLocalSpamComment) {
+        commentItem.localVerdict = {
+          pct: 95,
+          category: 'spam',
+          provider: 'local-rule'
+        };
+      }
+      return commentItem;
     },
 
     async fetchItemDetail(item) {

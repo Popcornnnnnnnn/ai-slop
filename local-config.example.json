@@ -1,5 +1,6 @@
 {
-  "provider": "gemini",
+  "provider": "openai",
+  "apiKeyOpenai": "",
   "apiKeyGemini": "",
   "apiKeyJev": ""
 }

@@ -343,7 +343,12 @@
       const pathBvid = extractBvidFromUrl(location.pathname) || 'page';
       const id = `bili_c_${hashText(`${pathBvid}|${role}|${userHref || author}|${text.slice(0, 120)}`)}`;
 
-      if (hasGoodsLink) {
+      const isCouponPromoText =
+        isTop &&
+        /(?:领券|满\d+减\d+|优惠券|下单链接|直达链接|同款链接|戳这里买|点蓝链)/.test(text) &&
+        /(?:京东|淘宝|天猫|拼多多|百亿补贴|补贴|券后|到手|官方旗舰|b23\.tv|jd\.com|tb\.cn|￥|¥)/.test(text);
+
+      if (hasGoodsLink || isCouponPromoText) {
         return {
           id,
           kind: 'comment',
@@ -353,7 +358,7 @@
           author,
           text,
           localVerdict: {
-            pct: 99,
+            pct: hasGoodsLink ? 99 : 95,
             category: 'goods_ad',
             provider: 'local-rule'
           }

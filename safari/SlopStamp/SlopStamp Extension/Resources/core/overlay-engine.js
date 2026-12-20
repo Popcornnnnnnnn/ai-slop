@@ -54,12 +54,23 @@
     registeredChannels.add(adapter.channelId);
     let settings = {
       enabled: true,
-      provider: 'gemini',
+      provider: 'openai',
+      openaiPreset: 'zhipu',
+      apiKeyOpenai: '',
+      apiKeyGemini: '',
+      apiKeyJev: '',
       threshold: 65,
       overlayStyle: 'red-x',
       hideHumanBadge: false,
       channels: {}
     };
+
+    function hasConfiguredApiKey(s = settings) {
+      if (!s) return false;
+      if (s.provider === 'openai') return Boolean(String(s.apiKeyOpenai || '').trim());
+      if (s.provider === 'jev') return Boolean(String(s.apiKeyJev || '').trim());
+      return Boolean(String(s.apiKeyGemini || '').trim());
+    }
 
     const verdictById = new Map();
     const pendingIds = new Set();
@@ -347,8 +358,11 @@
       for (const v of seen.values()) {
         if (v.pct >= settings.threshold) flagged += 1;
       }
+      const localOnlyMode = !hasConfiguredApiKey(settings);
       const ratio = Math.round((flagged / total) * 100);
-      const levelClass = ratio >= 50 ? 'level-high' : ratio >= 25 ? 'level-mid' : 'level-low';
+      const levelClass = localOnlyMode
+        ? (flagged > 0 ? 'level-mid' : 'level-low')
+        : (ratio >= 50 ? 'level-high' : ratio >= 25 ? 'level-mid' : 'level-low');
 
       let meter = document.querySelector('.aislop-meter');
       if (!meter) {
@@ -374,8 +388,13 @@
         (document.body || document.documentElement).appendChild(meter);
       }
       meter.className = `aislop-meter ${levelClass}`;
-      meter.querySelector('.aislop-meter-label').textContent = `SLOP 浓度 ${ratio}%`;
-      meter.querySelector('.aislop-meter-count').textContent = `${flagged}/${total}`;
+      if (localOnlyMode) {
+        meter.querySelector('.aislop-meter-label').textContent = `本地拦截 ${flagged} 条`;
+        meter.querySelector('.aislop-meter-count').textContent = '免Key模式';
+      } else {
+        meter.querySelector('.aislop-meter-label').textContent = `SLOP 浓度 ${ratio}%`;
+        meter.querySelector('.aislop-meter-count').textContent = `${flagged}/${total}`;
+      }
     }
 
     function buildSlopStampSvg(id, subLabel = '', rootNode = document) {
@@ -509,8 +528,10 @@
       const pill = document.createElement('div');
       const providerTag =
         verdict.provider === 'local-rule'
-          ? '本地广告规则'
-          : (verdict.provider === 'jev' ? 'Jev' : 'Gemini Decision 1');
+          ? '本地基础规则'
+          : (verdict.provider === 'openai'
+              ? `国内直连 AI (${verdict.model || 'OpenAI 兼容'})`
+              : (verdict.provider === 'jev' ? 'Jev' : 'Gemini Decision 1'));
       const recheckSuffix = verdict.rechecking ? ' · 复判中' : '';
       const slopTag = getSlopTag(verdict.category);
       const reasonDisplay = REASON_LABELS[verdict.category] || (isSlop ? 'SLOP' : isSuspect ? '偏水' : '干净');
@@ -710,6 +731,12 @@
         return;
       }
 
+      if (!hasConfiguredApiKey(settings)) {
+        cancelDwell(item.id);
+        showNotice('SlopStamp 本地基础模式已开启（免 Key 拦截广告/带货）；点击插件图标填免费国内 Key 可解锁 AI 识别软广与标题党。');
+        return;
+      }
+
       if (forceQueue) {
         enqueueItem(el, item);
         return;
@@ -873,8 +900,7 @@
 
         if (!resp || !resp.ok) {
           if (resp?.error === 'missing_api_key') {
-            const pname = resp.provider === 'jev' ? 'TypeSafe Jev' : 'Gemini Decision 1';
-            showNotice(`SlopStamp：请先点击浏览器右上角插件图标，填入 ${pname} API Key。`);
+            showNotice('SlopStamp 本地基础模式已开启（免 Key 拦截广告/带货）；点击插件图标填免费国内 Key 可解锁 AI 识别软广与标题党。');
             clearBatch();
             return;
           }
@@ -1223,6 +1249,10 @@
           const nextCh = settings.channels?.[adapter.channelId] || {};
           const providerChanged =
             prev.provider !== settings.provider ||
+            prev.openaiPreset !== settings.openaiPreset ||
+            prev.apiKeyOpenai !== settings.apiKeyOpenai ||
+            prev.modelOpenai !== settings.modelOpenai ||
+            prev.endpointOpenai !== settings.endpointOpenai ||
             prev.apiKeyGemini !== settings.apiKeyGemini ||
             prev.apiKeyJev !== settings.apiKeyJev;
 

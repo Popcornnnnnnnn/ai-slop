@@ -7,9 +7,13 @@
 
 Real-time **SLOP stamp** browser extension (Manifest V3 — Chrome / Edge / Opera / Firefox / macOS Safari) for **Xiaohongshu (RedNote)**, **Bilibili (B站)**, and **X (Twitter)**.
 
-Bring one free **Google `gemini-decision-1`** (or TypeSafe `jev-latest`) API key, scroll through feeds and comment sections as usual, and watch **low-effort AI slop, commercial soft ads/sponsored promos, clickbait covers, zero-info fluff, shills, and engagement-bait templates** get slammed with a giant transparent **`SLOP`** rubber stamp (with crisp reason tags like `软广 / 标题党 / 洗稿 / 水评 / 托儿 / 引流` — while sparing high-effort AI creations and informative AI-assisted replies!). Complete with one-click peek (`掀开 / 盖回`), a live **page SLOP concentration meter**, optional synthesized rubber-stamp audio, and **screen-recording privacy blur**.
+Works out of the box with **zero-key local ad/coupon/spam rules**, and unlocks full AI soft-ad & clickbait detection with either **free China-direct OpenAI-compatible models** (**Zhipu `GLM-4-Flash` free tier**, **SiliconFlow**, **DeepSeek**, **Alibaba DashScope**, or any custom `/chat/completions` endpoint including Ollama) or **Google `gemini-decision-1`** (multimodal cover + text) / **TypeSafe `jev-latest`**. Scroll through feeds and comment sections as usual and watch **low-effort AI slop, commercial soft ads/sponsored promos, clickbait covers, zero-info fluff, shills, and engagement-bait templates** get slammed with a giant transparent **`SLOP`** rubber stamp (with crisp reason tags like `软广 / 标题党 / 洗稿 / 水评 / 托儿 / 引流` — while sparing high-effort AI creations and informative AI-assisted replies!). Complete with one-click peek (`掀开 / 盖回`), a live **page SLOP concentration meter**, optional synthesized rubber-stamp audio, and **screen-recording privacy blur**.
 
 ## Highlights
+
+- **Zero-Key Local Mode + China-Direct Free AI (No VPN Needed)**:
+  - Works immediately without an API key via local rules covering official ads, pinned Bilibili commerce/coupon links, Xiaohongshu ad cards & funnel spam, and promoted X posts.
+  - Built-in presets for **Zhipu `GLM-4-Flash` (free)**, **SiliconFlow**, **DeepSeek**, **Alibaba DashScope Qwen**, and custom OpenAI-compatible endpoints alongside **Google `gemini-decision-1`** and **TypeSafe `jev-latest`**.
 
 - **Anti-Slop, Not Anti-AI (Two-Track Scoring + Reason Tags)**:
   - **Comments Track**: Scores information delta vs zero-info fluff, shill roleplay, and spam links — high-signal technical/helpful replies stay `干净` even when drafted or structured with AI.
@@ -26,10 +30,10 @@ Bring one free **Google `gemini-decision-1`** (or TypeSafe `jev-latest`) API key
 
 ## Quick Install (30 Seconds)
 
-### Option A — Chrome Web Store (Recommended for Chrome / Arc / Brave / Vivaldi / Opera)
+### Option A — Chrome Web Store (Recommended for Chrome / Edge / Arc / Brave / Opera)
 
-1. Install directly from the **[Chrome Web Store](https://chromewebstore.google.com/detail/slopstamp/hhikcjbcchcnapdbiacnopnbojhpaogk)**.
-2. Click the `SlopStamp` toolbar icon, create a free API key at [Google AI Studio](https://aistudio.google.com/apikey), paste it in, and save.
+1. Install directly from the **[Chrome Web Store](https://chromewebstore.google.com/detail/slopstamp/hhikcjbcchcnapdbiacnopnbojhpaogk)** (zero-key local ad/coupon rules activate immediately).
+2. Click the `SlopStamp` toolbar icon to unlock full AI detection: pick a free China-direct preset (**Zhipu `GLM-4-Flash`**, SiliconFlow, DeepSeek, DashScope, or custom OpenAI-compatible URL) or switch to **Gemini Decision** ([Google AI Studio](https://aistudio.google.com/apikey)) for multimodal scoring.
 
 ### Option B — Manual / Other Browsers (Edge / Firefox / macOS Safari)
 

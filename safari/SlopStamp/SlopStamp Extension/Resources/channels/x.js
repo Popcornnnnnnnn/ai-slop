@@ -80,6 +80,18 @@
     return '';
   }
 
+  function isPromotedTweet(article) {
+    if (!article) return false;
+    if (article.querySelector('[data-testid="placementTracking"]')) return true;
+    for (const span of article.querySelectorAll('span')) {
+      const t = (span.innerText || span.textContent || '').trim();
+      if (/^(Ad|Promoted|广告|推广)$/.test(t) && !span.closest('[data-testid="tweetText"]')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   window.AiSlopEngine.registerChannel({
     channelId: 'x',
     hostClass: 'aislop-ch-x',
@@ -127,6 +139,18 @@
         if ((!info.text || info.text.trim().length < 2) && !imageUrl) return null;
       } else if (!info.text || info.text.trim().length < 2) {
         return null;
+      }
+      if (kind === 'feed' && isPromotedTweet(article)) {
+        return {
+          ...info,
+          kind,
+          imageUrl,
+          localVerdict: {
+            pct: 99,
+            category: 'official_ad',
+            provider: 'local-rule'
+          }
+        };
       }
       return { ...info, kind, imageUrl };
     }

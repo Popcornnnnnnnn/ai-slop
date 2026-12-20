@@ -4,15 +4,27 @@ import {
   listChannels,
   selectVisibleChannels
 } from './core/channel-registry.js';
-import { DEFAULT_SETTINGS, normalizeSettings } from './core/decision-api.js';
+import {
+  DEFAULT_SETTINGS,
+  OPENAI_DEFAULT_PRESET,
+  OPENAI_PRESETS,
+  hasActiveApiKey,
+  normalizeSettings
+} from './core/decision-api.js';
 
 const els = {
   enabled: document.getElementById('enabled'),
+  localModeBadge: document.getElementById('localModeBadge'),
   providerBtns: Array.from(document.querySelectorAll('.tab-btn')),
+  presetGroup: document.getElementById('presetGroup'),
+  openaiPreset: document.getElementById('openaiPreset'),
   keyLabel: document.getElementById('keyLabel'),
   keyHelpLink: document.getElementById('keyHelpLink'),
+  keyTip: document.getElementById('keyTip'),
   apiKey: document.getElementById('apiKey'),
   modelName: document.getElementById('modelName'),
+  endpointGroup: document.getElementById('endpointGroup'),
+  endpointUrl: document.getElementById('endpointUrl'),
   costHint: document.getElementById('costHint'),
   saveBtn: document.getElementById('saveBtn'),
   pingBtn: document.getElementById('pingBtn'),
@@ -82,8 +94,11 @@ function updateStats(stats = {}, quota = lastQuota, lastCall = lastCallState) {
 
   const remainingMs = Number(quota?.rateLimitRemainingMs ?? 0);
   const errKind = quota?.lastErrorKind || lastCall?.errorKind;
-  if (errKind === 'quota_exhausted') {
-    els.quotaStatus.textContent = '每日/账户配额已达上限：请点下方查看 AI Studio 用量与 Credits';
+  if (!hasActiveApiKey(currentSettings)) {
+    els.quotaStatus.textContent = '本地基础模式运行中（免 Key 已拦截广告/带货）· 填上方免费 Key 解锁 AI 识别';
+    els.quotaStatus.className = 'quota-status ok';
+  } else if (errKind === 'quota_exhausted') {
+    els.quotaStatus.textContent = '每日/账户配额已达上限：请点下方查看平台用量与额度';
     els.quotaStatus.className = 'quota-status err';
   } else if (remainingMs > 0) {
     els.quotaStatus.textContent = `触发频控 (429)，已自动冷却排队，约 ${Math.ceil(remainingMs / 1000)}s 后继续`;
@@ -117,15 +132,54 @@ function updateStats(stats = {}, quota = lastQuota, lastCall = lastCallState) {
   els.channelStats.textContent = `分渠道盖章/判别：${parts.join(' · ')}`;
 }
 
+function syncLocalModeBadge() {
+  if (!els.localModeBadge) return;
+  els.localModeBadge.hidden = hasActiveApiKey(currentSettings);
+}
+
 function syncProviderUI() {
-  const isGemini = currentSettings.provider !== 'jev';
+  const provider = currentSettings.provider;
   els.providerBtns.forEach(b => {
-    b.classList.toggle('active', b.dataset.provider === (isGemini ? 'gemini' : 'jev'));
+    b.classList.toggle('active', b.dataset.provider === provider);
   });
-  if (isGemini) {
+  const isOpenai = provider === 'openai';
+  if (els.presetGroup) els.presetGroup.hidden = !isOpenai;
+  if (els.endpointGroup) els.endpointGroup.hidden = !isOpenai;
+
+  if (isOpenai) {
+    const presetId = OPENAI_PRESETS[currentSettings.openaiPreset]
+      ? currentSettings.openaiPreset
+      : OPENAI_DEFAULT_PRESET;
+    const preset = OPENAI_PRESETS[presetId];
+    if (els.openaiPreset) els.openaiPreset.value = presetId;
+    els.keyLabel.textContent = presetId === 'custom' ? 'API Key / Bearer Token' : `${preset.name.split('（')[0]} API Key`;
+    if (preset.keyUrl) {
+      els.keyHelpLink.hidden = false;
+      els.keyHelpLink.textContent = '免费领 Key ↗';
+      els.keyHelpLink.href = preset.keyUrl;
+    } else {
+      els.keyHelpLink.hidden = true;
+    }
+    if (els.keyTip) {
+      els.keyTip.textContent = '国内免翻墙直连：不填 Key 也能拦截广告/带货；填免费 Key 解锁 AI 识别软广与标题党。';
+    }
+    els.apiKey.placeholder = preset.keyPlaceholder || 'sk-...';
+    els.apiKey.value = currentSettings.apiKeyOpenai || '';
+    els.modelName.value = currentSettings.modelOpenai || preset.model;
+    if (els.endpointUrl) els.endpointUrl.value = currentSettings.endpointOpenai || preset.endpoint;
+    els.costHint.textContent = preset.costHint;
+    els.usageLink.textContent = preset.usageUrl ? '平台用量 ↗' : 'GitHub 帮助 ↗';
+    els.usageLink.href = preset.usageUrl || 'https://github.com/Popcornnnnnnnn/ai-slop';
+    els.billingLink.textContent = preset.billingUrl ? '管理 Key ↗' : '隐私说明 ↗';
+    els.billingLink.href = preset.billingUrl || 'https://github.com/Popcornnnnnnnn/ai-slop/blob/main/PRIVACY.md';
+  } else if (provider === 'gemini') {
     els.keyLabel.textContent = 'Google AI Studio API Key';
+    els.keyHelpLink.hidden = false;
     els.keyHelpLink.textContent = '创建/复制 Key ↗';
     els.keyHelpLink.href = 'https://aistudio.google.com/apikey';
+    if (els.keyTip) {
+      els.keyTip.textContent = '海外 / 科学上网推荐：支持多模态封面联判，决策概率精准。';
+    }
     els.apiKey.placeholder = 'AIza...';
     els.apiKey.value = currentSettings.apiKeyGemini || '';
     els.modelName.value = currentSettings.modelGemini || 'gemini-decision-1';
@@ -136,8 +190,12 @@ function syncProviderUI() {
     els.billingLink.href = 'https://aistudio.google.com/billing';
   } else {
     els.keyLabel.textContent = 'TypeSafe Jev API Key';
+    els.keyHelpLink.hidden = false;
     els.keyHelpLink.textContent = '获取 Key ↗';
     els.keyHelpLink.href = 'https://console.typesafe.ai/keys';
+    if (els.keyTip) {
+      els.keyTip.textContent = 'TypeSafe SystemOne 决策接口，填入 Key 后仅存本地浏览器。';
+    }
     els.apiKey.placeholder = 'ts_...';
     els.apiKey.value = currentSettings.apiKeyJev || '';
     els.modelName.value = currentSettings.modelJev || 'jev-latest';
@@ -147,6 +205,7 @@ function syncProviderUI() {
     els.billingLink.textContent = 'TypeSafe Keys ↗';
     els.billingLink.href = 'https://console.typesafe.ai/keys';
   }
+  syncLocalModeBadge();
 }
 
 function renderChannelsUI() {
@@ -255,8 +314,14 @@ function syncFormFromSettings() {
 }
 
 function readInputsIntoSettings() {
-  const isGemini = currentSettings.provider !== 'jev';
-  if (isGemini) {
+  if (currentSettings.provider === 'openai') {
+    const presetId = OPENAI_PRESETS[els.openaiPreset?.value] ? els.openaiPreset.value : OPENAI_DEFAULT_PRESET;
+    const preset = OPENAI_PRESETS[presetId];
+    currentSettings.openaiPreset = presetId;
+    currentSettings.apiKeyOpenai = els.apiKey.value.trim();
+    currentSettings.modelOpenai = els.modelName.value.trim() || preset.model;
+    currentSettings.endpointOpenai = (els.endpointUrl?.value || '').trim() || preset.endpoint;
+  } else if (currentSettings.provider === 'gemini') {
     currentSettings.apiKeyGemini = els.apiKey.value.trim();
     currentSettings.modelGemini = els.modelName.value.trim() || 'gemini-decision-1';
   } else {
@@ -271,14 +336,33 @@ function readInputsIntoSettings() {
   currentSettings.privacyBlur = els.privacyBlur.checked;
 }
 
+async function ensureCustomEndpointPermission(endpointUrl) {
+  if (!endpointUrl || !chrome.permissions?.contains || !chrome.permissions?.request) return true;
+  try {
+    const u = new URL(endpointUrl);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    const originPattern = `${u.origin}/*`;
+    const already = await chrome.permissions.contains({ origins: [originPattern] });
+    if (already) return true;
+    return await chrome.permissions.request({ origins: [originPattern] });
+  } catch (_) {
+    return true;
+  }
+}
+
 async function saveSettings(note = '已保存，页面立即生效') {
   readInputsIntoSettings();
+  if (currentSettings.provider === 'openai' && currentSettings.apiKeyOpenai) {
+    await ensureCustomEndpointPermission(currentSettings.endpointOpenai);
+  }
   const resp = await chrome.runtime.sendMessage({
     type: 'SAVE_SETTINGS',
     settings: currentSettings
   });
   if (resp?.ok) {
     currentSettings = resp.settings;
+    syncLocalModeBadge();
+    if (lastStats) updateStats(lastStats, lastQuota, lastCallState);
     if (note) setStatus(note, 'ok');
   } else {
     setStatus(`保存失败: ${resp?.error || 'unknown'}`, 'err');
@@ -288,11 +372,25 @@ async function saveSettings(note = '已保存，页面立即生效') {
 els.providerBtns.forEach(btn => {
   btn.addEventListener('click', () => {
     readInputsIntoSettings();
-    currentSettings.provider = btn.dataset.provider === 'jev' ? 'jev' : 'gemini';
+    const next = btn.dataset.provider;
+    currentSettings.provider = ['openai', 'gemini', 'jev'].includes(next) ? next : 'openai';
     syncProviderUI();
+    if (lastStats) updateStats(lastStats, lastQuota, lastCallState);
     setStatus('');
   });
 });
+
+if (els.openaiPreset) {
+  els.openaiPreset.addEventListener('change', () => {
+    const presetId = OPENAI_PRESETS[els.openaiPreset.value] ? els.openaiPreset.value : OPENAI_DEFAULT_PRESET;
+    const preset = OPENAI_PRESETS[presetId];
+    currentSettings.openaiPreset = presetId;
+    currentSettings.modelOpenai = preset.model;
+    currentSettings.endpointOpenai = preset.endpoint;
+    syncProviderUI();
+    setStatus(`已切换预设：${preset.name.split('（')[0]}`);
+  });
+}
 
 els.styleBtns.forEach(btn => {
   btn.addEventListener('click', async () => {
@@ -315,8 +413,11 @@ els.saveBtn.addEventListener('click', () => saveSettings());
 
 els.pingBtn.addEventListener('click', async () => {
   readInputsIntoSettings();
+  if (currentSettings.provider === 'openai' && currentSettings.apiKeyOpenai) {
+    await ensureCustomEndpointPermission(currentSettings.endpointOpenai);
+  }
   els.pingBtn.disabled = true;
-  setStatus('正在连接 Decisions API…');
+  setStatus(currentSettings.provider === 'openai' ? '正在测试国内直连接口…' : '正在连接 Decisions API…');
   try {
     const res = await chrome.runtime.sendMessage({
       type: 'PING_PROVIDER',

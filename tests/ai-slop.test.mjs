@@ -15,11 +15,15 @@ import {
 import {
   DEFAULT_SETTINGS,
   FEED_BATCH_SIZE,
+  OPENAI_DEFAULT_PRESET,
+  OPENAI_PRESETS,
   THREAD_BATCH_SIZE,
   classifyApiError,
   classifyThread,
+  hasActiveApiKey,
   mergeLocalDefaults,
   normalizeSettings,
+  parseOpenAIJsonContent,
   pingProvider,
   resetApiPause
 } from '../core/decision-api.js';
@@ -877,4 +881,176 @@ test('classifyApiError, background pacing/telemetry, 429 auto-requeue, and popup
   assert.match(pkgSrc, /slopstamp@popcornnn\.xyz/);
   assert.match(pkgSrc, /data_collection_permissions/);
   assert.match(pkgSrc, /websiteContent/);
+});
+
+test('OpenAI-compatible domestic presets, batch JSON parsing, markdown-fence & response_format fallback work cleanly', async () => {
+  resetApiPause();
+  assert.equal(DEFAULT_SETTINGS.provider, 'openai');
+  assert.equal(OPENAI_DEFAULT_PRESET, 'zhipu');
+  assert.ok(OPENAI_PRESETS.zhipu.endpoint.includes('open.bigmodel.cn'));
+  assert.ok(OPENAI_PRESETS.siliconflow.endpoint.includes('api.siliconflow.cn'));
+  assert.ok(OPENAI_PRESETS.deepseek.endpoint.includes('api.deepseek.com'));
+  assert.ok(OPENAI_PRESETS.dashscope.endpoint.includes('dashscope.aliyuncs.com'));
+
+  // Backward compatibility: legacy saved Gemini key without explicit provider stays on gemini
+  const legacyGemini = normalizeSettings({ apiKeyGemini: 'AIzaLegacyOnly' });
+  assert.equal(legacyGemini.provider, 'gemini');
+  assert.equal(hasActiveApiKey(legacyGemini), true);
+  assert.equal(hasActiveApiKey(normalizeSettings({})), false);
+
+  // Markdown fenced JSON parsing
+  assert.deepEqual(parseOpenAIJsonContent('```json\n{"r1":{"p":0.9,"c":"ad"}}\n```'), {
+    r1: { p: 0.9, c: 'ad' }
+  });
+
+  // Batch classify via Zhipu GLM-4-Flash with response_format 400 fallback
+  const calls = [];
+  const openaiSettings = normalizeSettings({
+    provider: 'openai',
+    openaiPreset: 'zhipu',
+    apiKeyOpenai: 'zhipu_secret_token_123'
+  });
+  const res = await classifyThread(
+    'bilibili',
+    [
+      { id: 'b1', kind: 'feed', author: '种草号', text: '2026必买笔记本闭眼入！', hasMedia: false },
+      { id: 'b2', kind: 'feed', author: '硬核测试', text: 'R23 烤机30分钟噪音与功耗曲线实测', hasMedia: false }
+    ],
+    { title: 'Bilibili' },
+    openaiSettings,
+    async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      calls.push({ url, auth: opts.headers.Authorization, body });
+      if (calls.length === 1) {
+        return makeJsonResponse(400, { error: { message: 'response_format json_object unsupported' } });
+      }
+      return makeJsonResponse(200, {
+        model: 'glm-4-flash',
+        choices: [
+          {
+            message: {
+              content: '```json\n{"r1":{"p":0.91,"c":"ad"},"r2":{"p":0.09,"c":"clean"}}\n```'
+            }
+          }
+        ],
+        usage: { prompt_tokens: 150, completion_tokens: 32 }
+      });
+    }
+  );
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].url, OPENAI_PRESETS.zhipu.endpoint);
+  assert.equal(calls[0].auth, 'Bearer zhipu_secret_token_123');
+  assert.deepEqual(calls[0].body.response_format, { type: 'json_object' });
+  assert.equal(calls[1].body.response_format, undefined);
+  assert.equal(res.results.b1.pct, 91);
+  assert.equal(res.results.b1.category, 'ad');
+  assert.equal(res.results.b1.provider, 'openai');
+  assert.equal(res.results.b2.pct, 9);
+  assert.equal(res.results.b2.category, 'clean');
+  assert.equal(res.inputTokens, 150);
+
+  // Ping via OpenAI-compatible provider + 401 redaction
+  const pingOk = await pingProvider(openaiSettings, async () =>
+    makeJsonResponse(200, {
+      model: 'glm-4-flash',
+      choices: [{ message: { content: '{"ping_test": 0.96}' } }],
+      usage: { prompt_tokens: 45, completion_tokens: 8 }
+    })
+  );
+  assert.equal(pingOk.ok, true);
+  assert.equal(pingOk.provider, 'openai');
+  assert.equal(pingOk.outputTokens, 8);
+
+  const pingBad = await pingProvider(openaiSettings, async () =>
+    makeJsonResponse(401, { error: { message: 'Invalid bearer token' } })
+  );
+  assert.equal(pingBad.ok, false);
+  assert.ok(!pingBad.error.includes('zhipu_secret_token_123'));
+});
+
+test('zero-key local rules catch X promoted posts, Xiaohongshu ads/spam, and manifest domestic permissions stay valid', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.version, '0.5.0');
+  assert.ok(manifest.description.length <= 112);
+  for (const origin of [
+    'https://open.bigmodel.cn/*',
+    'https://api.siliconflow.cn/*',
+    'https://api.deepseek.com/*',
+    'https://dashscope.aliyuncs.com/*'
+  ]) {
+    assert.ok(manifest.host_permissions.includes(origin), `missing host_permission ${origin}`);
+  }
+  assert.ok(Array.isArray(manifest.optional_host_permissions));
+
+  const safariManifestPath = path.join(ROOT_DIR, 'safari/SlopStamp/SlopStamp Extension/Resources/manifest.json');
+  const safariManifest = JSON.parse(fs.readFileSync(safariManifestPath, 'utf8'));
+  assert.equal(safariManifest.version, manifest.version);
+  assert.ok(safariManifest.description.length <= 112);
+
+  // Test Xiaohongshu local spam comment & ad card detection
+  const xhsSrc = fs.readFileSync(path.join(ROOT_DIR, 'channels/xiaohongshu.js'), 'utf8');
+  let xhsAdapter = null;
+  const xhsSandbox = {
+    document: { querySelector: () => null, querySelectorAll: () => [] },
+    window: null,
+    setTimeout,
+    clearTimeout,
+    URL
+  };
+  xhsSandbox.window = xhsSandbox;
+  xhsSandbox.AiSlopEngine = { registerChannel: a => { xhsAdapter = a; } };
+  vm.runInNewContext(xhsSrc, xhsSandbox);
+  assert.ok(xhsAdapter);
+
+  const fakeSpamComment = {
+    id: 'comment-999',
+    classList: { contains: () => false },
+    matches: () => false,
+    querySelector: sel => {
+      if (sel.includes('.author')) return { innerText: '资料君' };
+      if (sel.includes('.content')) return { innerText: '扣1发你全套教程，加v 领资料' };
+      return null;
+    }
+  };
+  const spamItem = xhsAdapter.extractItem(fakeSpamComment, { noteAuthor: '博主' }, { scanParentComments: true });
+  assert.equal(spamItem.localVerdict.category, 'spam');
+  assert.equal(spamItem.localVerdict.provider, 'local-rule');
+
+  // Test X promoted tweet detection
+  const xSrc = fs.readFileSync(path.join(ROOT_DIR, 'channels/x.js'), 'utf8');
+  let xAdapter = null;
+  const xSandbox = {
+    location: { pathname: '/home' },
+    document: { querySelectorAll: () => [] },
+    window: null
+  };
+  xSandbox.window = xSandbox;
+  xSandbox.AiSlopEngine = { registerChannel: a => { xAdapter = a; } };
+  vm.runInNewContext(xSrc, xSandbox);
+  assert.ok(xAdapter);
+
+  const fakePromotedTweet = {
+    dataset: {},
+    previousElementSibling: null,
+    querySelector: sel => {
+      if (sel.includes('time[datetime]')) {
+        return { closest: () => ({ getAttribute: () => '/brand/status/123456' }) };
+      }
+      if (sel === '[data-testid="User-Name"]') {
+        return { querySelector: s => (s === 'a[href^="/"]' ? { innerText: 'Brand' } : null) };
+      }
+      if (sel === '[data-testid="placementTracking"]') return {};
+      return null;
+    },
+    querySelectorAll: sel => {
+      if (sel === '[data-testid="tweetText"]') {
+        return [{ innerText: 'Try our cloud tool today!', closest: () => null }];
+      }
+      return [];
+    },
+    contains: () => false
+  };
+  const promotedItem = xAdapter.extractItem(fakePromotedTweet, { mode: 'feed' }, { scanFeed: true });
+  assert.equal(promotedItem.localVerdict.category, 'official_ad');
+  assert.equal(promotedItem.localVerdict.provider, 'local-rule');
 });

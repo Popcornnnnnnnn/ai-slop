@@ -7,9 +7,17 @@
 
 支持 **小红书**、**B站 (Bilibili)** 与 **X (Twitter)** 的实时 **`SLOP` 印章** 浏览器扩展（Manifest V3，覆盖 Chrome / Edge / Opera / Firefox / macOS Safari）。
 
-只需填入一份免费的 **Google `gemini-decision-1`**（或 TypeSafe `jev-latest`）API Key，正常刷首页信息流、视频推荐流与评论区，系统按 **“测水不测人”** 双轨口径自动识别 **低诚意 AI 洗稿 / 商业软广恰饭（如各品牌电脑/苹果 Mac 推荐带货）/ 夸张标题党 / 置顶蓝链 / 水军托儿 / 零信息废话**（同时**明确放行高诚意 AI 作品与有具体信息增量的 AI 辅助回复**），啪地盖上巨大的半透明红色 **`SLOP`** 橡胶大章并标注短因（`软广 / 标题党 / 洗稿 / 水评 / 托儿 / 引流`），支持一键「掀开 / 盖回」、页面 **SLOP 浓度悬浮条**、可选本地**盖章音效**与**录屏打码**。
+**开箱即用，免翻墙直连**：
+- **免 Key 本地基础模式**：装上不填任何 Key 就能直接生效，本地规则秒标 B站/小红书/X 官方广告、置顶带货领券蓝链与明显引流评论（零网络外发）。
+- **国内免翻墙 AI 深度识别**：内置 **智谱 `GLM-4-Flash`（长期免费）**、**硅基流动**、**DeepSeek**、**阿里百炼 Qwen** 与任意 **OpenAI 兼容接口（豆包 / Ollama）** 预设，国内手机号 30 秒领免费 Key 即可直连；同时完整保留 **Google `gemini-decision-1`**（支持多模态封面联判）与 **TypeSafe `jev-latest`**。
+
+正常刷首页信息流、视频推荐流与评论区，系统按 **“测水不测人”** 双轨口径自动识别 **低诚意 AI 洗稿 / 商业软广恰饭 / 夸张标题党 / 置顶蓝链 / 水军托儿 / 零信息废话**（同时**明确放行高诚意 AI 作品与有具体信息增量的 AI 辅助回复**），啪地盖上巨大的半透明红色 **`SLOP`** 橡胶大章并标注短因（`软广 / 标题党 / 洗稿 / 水评 / 托儿 / 引流`），支持一键「掀开 / 盖回」、页面 **SLOP 浓度悬浮条**、可选本地**盖章音效**与**录屏打码**。
 
 ## 核心特性
+
+- **免 Key 开箱即用 + 国内免翻墙免费 AI**：
+  - 未填 Key 时自动以**本地基础模式**运行，零配置拦截三平台明显广告、B站置顶带货蓝链与小红书引流评论。
+  - 一键切换**智谱 `GLM-4-Flash`（免费）** / 硅基流动 / DeepSeek / 阿里百炼 / 自定义 OpenAI 兼容接口，也可切回 Google `gemini-decision-1` 或 TypeSafe `jev-latest`。
 
 - **双轨判别「反垃圾不反 AI」+ 印章短因标签**：
   - **评论轨**：判「信息增量 vs 零信息废话/水军/引流」，有具体参数或报错实测哪怕 AI 润色也标 **`干净`**。
@@ -26,18 +34,19 @@
 
 ## 30 秒快速安装
 
-### 方式一：Chrome 网上应用店一键安装（推荐，适用于 Chrome / Arc / Brave / Vivaldi / Opera）
+### 方式一：商店一键安装（Chrome / Edge / Arc / Brave / Opera）
 
-1. 直接前往 **[Chrome Web Store · SlopStamp](https://chromewebstore.google.com/detail/slopstamp/hhikcjbcchcnapdbiacnopnbojhpaogk)** 一键安装。
-2. 点击浏览器右上角 `SlopStamp` 图标，前往 [Google AI Studio](https://aistudio.google.com/apikey) 免费创建并粘贴 API Key，点保存即可开始使用。
+1. **Chrome 等 Chromium 浏览器**：前往 **[Chrome Web Store · SlopStamp](https://chromewebstore.google.com/detail/slopstamp/hhikcjbcchcnapdbiacnopnbojhpaogk)** 一键安装（Edge 用户亦可在 Microsoft Edge 扩展商店或用下方离线包直接加载，免翻墙）。
+2. **装上即用**：不填 Key 即可自动运行「本地基础模式」，秒标官方广告与置顶带货蓝链。
+3. **解锁 AI 深度识别（免翻墙免费）**：点击浏览器右上角 `SlopStamp` 图标，在默认「国内直连」标签下选 **智谱 GLM-4-Flash（长期免费）**（或硅基流动 / DeepSeek / 阿里百炼），点右上角「免费领 Key ↗」粘贴保存即可；有海外网络也可切换至 `Gemini Decision` 体验多模态封面联判。
 
 ### 方式二：离线包 / 其他浏览器（Edge / Firefox / macOS Safari）
 
 1. 在 [GitHub Releases](https://github.com/Popcornnnnnnnn/ai-slop/releases/latest) 下载对应安装包（Chrome / Edge / Opera 用 `slopstamp-v*.zip`，Firefox 用 `slopstamp-firefox-v*.zip`），或克隆本仓库（`Popcornnnnnnnn/ai-slop`）。
-2. **Chrome / Edge / Opera**：打开 `chrome://extensions/`（或 `edge://extensions/`），开启 **开发者模式**，点击 **加载已解压的扩展程序**，选中解压目录。
+2. **Chrome / Edge / Opera**：打开 `edge://extensions/`（或 `chrome://extensions/`），开启 **开发者模式**，点击 **加载解压缩的扩展**，选中解压目录。
 3. **Firefox**：在 `about:debugging` 加载 Firefox 包（或待 AMO 过审后直装），在弹窗中点击「一键授予站点访问权限」。
 4. **macOS Safari**：在 Xcode 中打开 [`safari/SlopStamp/SlopStamp.xcodeproj`](safari/SlopStamp/SlopStamp.xcodeproj) 构建安装（或待 Mac App Store 过审后直装）。
-5. 点击浏览器右上角 `SlopStamp` 图标，粘贴免费的 [Google AI Studio](https://aistudio.google.com/apikey) API Key 并保存。
+5. 装好即享免 Key 本地广告拦截；点插件图标填入免费国内 Key（或 Google AI Studio Key）即可开启完整 AI 判别。
 
 ## 打包与自测
 
