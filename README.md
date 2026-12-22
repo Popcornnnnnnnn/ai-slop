@@ -12,28 +12,29 @@ Real-time **SLOP stamp** browser extension (Manifest V3 — Chrome / Edge / Oper
 | Xiaohongshu (小红书) | Bilibili (B站) |
 | :---: | :---: |
 | ![Xiaohongshu real feed](assets/screenshots/01-xiaohongshu-real.png) | ![Bilibili real feed](assets/screenshots/02-bilibili-real.png) |
-| **X (Twitter)** | **v0.5.0 Popup — Zero-Key Local + China-Direct Free AI** |
-| ![X real feed](assets/screenshots/03-x-real.png) | ![v0.5.0 China-direct popup](assets/screenshots/04-popup-cn-direct.png) |
+| **X (Twitter)** | **Popup** |
+| ![X real feed](assets/screenshots/03-x-en.png) | ![English popup](assets/screenshots/04-popup-en.png) |
 
-Works out of the box with **zero-key local ad/coupon/spam rules**, and unlocks full AI soft-ad & clickbait detection with either **free China-direct OpenAI-compatible models** (**Zhipu `GLM-4-Flash` free tier**, **SiliconFlow**, **DeepSeek**, **Alibaba DashScope**, or any custom `/chat/completions` endpoint including Ollama) or **Google `gemini-decision-1`** (multimodal cover + text) / **TypeSafe `jev-latest`**. Scroll through feeds and comment sections as usual and watch **low-effort AI slop, commercial soft ads/sponsored promos, clickbait covers, zero-info fluff, shills, and engagement-bait templates** get slammed with a giant transparent **`SLOP`** rubber stamp (with crisp reason tags like `软广 / 标题党 / 洗稿 / 水评 / 托儿 / 引流` — while sparing high-effort AI creations and informative AI-assisted replies!). Complete with one-click peek (`掀开 / 盖回`), a live **page SLOP concentration meter**, optional synthesized rubber-stamp audio, and **screen-recording privacy blur**.
+Works out of the box with **zero-key local ad/coupon/spam rules**, and unlocks full AI soft-ad & clickbait detection with either **free China-direct OpenAI-compatible models** (**Zhipu `GLM-4-Flash` free tier**, **SiliconFlow**, **DeepSeek**, **Alibaba DashScope**, or any custom `/chat/completions` endpoint including Ollama) or **Google `gemini-decision-1`** (multimodal cover + text) / **TypeSafe `jev-latest`**. Scroll through feeds and comment sections as usual and watch **low-effort AI slop, commercial soft ads/sponsored promos, clickbait covers, zero-info fluff, shills, and engagement-bait templates** get slammed with a giant transparent **`SLOP`** rubber stamp (with crisp reason tags like `PROMO / CLICKBAIT / REHASH / FLUFF / SHILL / SPAM` — while sparing high-effort AI creations and informative AI-assisted replies!). Complete with one-click peek (`Peek / Cover`), a live **page SLOP concentration meter**, optional synthesized rubber-stamp audio, and **screen-recording privacy blur**.
 
 ## Highlights
 
+- **English and Chinese UI**: Follows the browser language, with a manual switch in the popup.
 - **Zero-Key Local Mode + China-Direct Free AI (No VPN Needed)**:
   - Works immediately without an API key via local rules covering official ads, pinned Bilibili commerce/coupon links, Xiaohongshu ad cards & funnel spam, and promoted X posts.
   - Built-in presets for **Zhipu `GLM-4-Flash` (free)**, **SiliconFlow**, **DeepSeek**, **Alibaba DashScope Qwen**, and custom OpenAI-compatible endpoints alongside **Google `gemini-decision-1`** and **TypeSafe `jev-latest`**.
 
 - **Anti-Slop, Not Anti-AI (Two-Track Scoring + Reason Tags)**:
-  - **Comments Track**: Scores information delta vs zero-info fluff, shill roleplay, and spam links — high-signal technical/helpful replies stay `干净` even when drafted or structured with AI.
-  - **Feeds Track**: Scores craft & sincerity vs soft ads, clickbait, and mass rehashes — high-effort AI films/demos stay `干净`, while human-filmed product promos and anxiety clickbait still get stamped **`SLOP · 软广`** / **`SLOP · 标题党`**.
-- **Giant transparent `SLOP` rubber stamp**: Textured SVG ink filter, reason sub-tags (`软广 / 标题党 / 洗稿 / 水评 / 托儿 / 引流`), deterministic stamp tilt per card, zero-flicker DOM memoization, one-shot slam drop animation, and optional Web Audio stamp thump.
+  - **Comments Track**: Scores information delta vs zero-info fluff, shill roleplay, and spam links — high-signal technical/helpful replies stay `CLEAN` even when drafted or structured with AI.
+  - **Feeds Track**: Scores craft & sincerity vs soft ads, clickbait, and mass rehashes — high-effort AI films/demos stay `CLEAN`, while human-filmed product promos and anxiety clickbait still get stamped **`SLOP · PROMO`** / **`SLOP · CLICKBAIT`**.
+- **Giant transparent `SLOP` rubber stamp**: Textured SVG ink filter, reason sub-tags (`PROMO / CLICKBAIT / REHASH / FLUFF / SHILL / SPAM`), deterministic stamp tilt per card, zero-flicker DOM memoization, one-shot slam drop animation, and optional Web Audio stamp thump.
 - **High-Throughput Token Pacing**: `350ms` viewport dwell debounce skips fast-scrolled cards, `8`-card feed / `12`-comment batching cuts RPM, and **text-first gray-zone image cascade** avoids burning TPM on obvious Bilibili/X cards (while **Xiaohongshu** stays multimodal cover-first). Global `MAX_CONCURRENT_API=2` pacing + live RPM/token/429 monitor in the popup.
 - **Multimodal cover + copy scoring across 3 platforms**:
   - **Xiaohongshu**: Multimodal outer feed cards (cover + title) and level-1/2 comments.
   - **Bilibili (B站)**: Homepage (native layout & **BewlyCat / BewlyBewly** `#bewly` Shadow DOM), search, and sidebar video cards (local instant detection for official `cm.bilibili.com` ads + text-first detection & gray-zone cover/description recheck for Mac/PC/tech recommendation soft ads & sponsored tags) plus Shadow DOM comment threads & pinned 蓝链 commerce links.
   - **X (Twitter)**: Text-first timeline posts with gray-zone image recheck and reply-guy comment threads.
 - **Automatic gray-zone deep recheck**: Borderline (`30%–70%`) cards still in view are queued slowly to inspect full post/video descriptions, `#tags`, or text-first post images (`1.8s–2.2s` jittered gap, `<= 10/min`, automatic 10-minute circuit breaker on verification/rate-limit signals).
-- **Live SLOP Concentration HUD & Recording Mode**: Bottom-right live ratio pill (`SLOP 浓度 xx%`) plus a one-click privacy blur toggle that masks author avatars and names during screen recordings while leaving titles and stamps sharp.
+- **Live SLOP Concentration HUD & Recording Mode**: Bottom-right live ratio pill (`SLOP xx%`) plus a one-click privacy blur toggle that masks author avatars and names during screen recordings while leaving titles and stamps sharp.
 - **Site-scoped popup**: Automatically focuses on the current site (`xiaohongshu.com`, `bilibili.com`, or `x.com`) with a one-click switch to view all platforms.
 
 ## Quick Install (30 Seconds)
