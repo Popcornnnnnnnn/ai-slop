@@ -82,10 +82,10 @@
 
   function isPromotedTweet(article) {
     if (!article) return false;
-    if (article.querySelector('[data-testid="placementTracking"]')) return true;
+    // X wraps every video in placementTracking, so only the visible label counts.
     for (const span of article.querySelectorAll('span')) {
       const t = (span.innerText || span.textContent || '').trim();
-      if (/^(Ad|Promoted|广告|推广)$/.test(t) && !span.closest('[data-testid="tweetText"]')) {
+      if (/^(Ad|Promoted|广告|推广)$/.test(t) && !span.closest('[data-testid="tweetText"], [data-testid="User-Name"]')) {
         return true;
       }
     }

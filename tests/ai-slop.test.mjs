@@ -1032,7 +1032,7 @@ test('zero-key local rules catch X promoted posts, Xiaohongshu ads/spam, and man
   vm.runInNewContext(xSrc, xSandbox);
   assert.ok(xAdapter);
 
-  const fakePromotedTweet = {
+  const makeTweet = labels => ({
     dataset: {},
     previousElementSibling: null,
     querySelector: sel => {
@@ -1049,11 +1049,15 @@ test('zero-key local rules catch X promoted posts, Xiaohongshu ads/spam, and man
       if (sel === '[data-testid="tweetText"]') {
         return [{ innerText: 'Try our cloud tool today!', closest: () => null }];
       }
-      return [];
+      return sel === 'span' ? labels : [];
     },
     contains: () => false
-  };
-  const promotedItem = xAdapter.extractItem(fakePromotedTweet, { mode: 'feed' }, { scanFeed: true });
+  });
+  const extract = labels => xAdapter.extractItem(makeTweet(labels), { mode: 'feed' }, { scanFeed: true });
+  // Organic videos also carry placementTracking.
+  assert.equal(extract([]).localVerdict, undefined);
+  assert.equal(extract([{ innerText: 'Ad', closest: () => ({}) }]).localVerdict, undefined);
+  const promotedItem = extract([{ innerText: 'Ad', closest: () => null }]);
   assert.equal(promotedItem.localVerdict.category, 'official_ad');
   assert.equal(promotedItem.localVerdict.provider, 'local-rule');
 });
