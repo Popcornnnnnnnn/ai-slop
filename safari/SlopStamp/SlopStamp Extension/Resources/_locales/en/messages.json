@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "SlopStamp"
+  },
+  "title": {
+    "message": "SlopStamp settings"
+  },
+  "description": {
+    "message": "Flag ads, clickbait and low-quality posts on Xiaohongshu, Bilibili and X with local rules or AI."
+  }
+}

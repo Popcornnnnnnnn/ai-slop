@@ -14,19 +14,24 @@ echo "Verifying CWS / Edge / Safari manifest constraints & 128x128 icon..."
 node -e "
   const fs = require('fs');
   const m = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
-  if (m.name !== 'SlopStamp') throw new Error('Expected manifest.name === SlopStamp, got ' + m.name);
-  if (!m.description || m.description.length > 132) throw new Error('CWS description exceeds 132 chars: ' + (m.description || '').length);
+  if (m.default_locale !== 'en' || m.name !== '__MSG_name__' || m.description !== '__MSG_description__' || m.action.default_title !== '__MSG_title__') throw new Error('Expected localized manifest');
+  for (const locale of ['en', 'zh_CN', 'zh_TW']) {
+    const path = '_locales/' + locale + '/messages.json';
+    const messages = JSON.parse(fs.readFileSync(path, 'utf8'));
+    if (messages.name.message !== 'SlopStamp' || !messages.title.message || !messages.description.message || messages.description.message.length > 112) throw new Error('Invalid store metadata: ' + locale);
+    if (!fs.readFileSync(path).equals(fs.readFileSync('safari/SlopStamp/SlopStamp Extension/Resources/' + path))) throw new Error('Safari locale mismatch: ' + locale);
+  }
   const safariPath = 'safari/SlopStamp/SlopStamp Extension/Resources/manifest.json';
   if (fs.existsSync(safariPath)) {
     const sm = JSON.parse(fs.readFileSync(safariPath, 'utf8'));
     if (sm.version !== m.version) throw new Error('Safari manifest version mismatch: ' + sm.version + ' vs ' + m.version);
-    if (!sm.description || sm.description.length > 112) throw new Error('Safari description exceeds 112 chars: ' + (sm.description || '').length);
+    if (sm.description !== m.description || sm.default_locale !== m.default_locale) throw new Error('Safari locale mismatch');
   }
   const icon128 = fs.readFileSync('icons/icon128.png');
   const w = icon128.readUInt32BE(16);
   const h = icon128.readUInt32BE(20);
   if (w !== 128 || h !== 128) throw new Error('icon128.png must be 128x128, got ' + w + 'x' + h);
-  console.log('Store manifest check OK: name=' + m.name + ', version=' + m.version + ', descLen=' + m.description.length + '/112, icon128=' + w + 'x' + h);
+  console.log('Store manifest check OK: version=' + m.version + ', localized descriptions <= 112, icon128=' + w + 'x' + h);
 "
 
 VERSION="$(node -e "console.log(JSON.parse(require('fs').readFileSync('manifest.json','utf8')).version)")"
@@ -40,7 +45,7 @@ STAGE_DIR="$(mktemp -d)"
 FIREFOX_STAGE_DIR="$(mktemp -d)"
 trap 'rm -rf "$STAGE_DIR" "$FIREFOX_STAGE_DIR"' EXIT
 
-for item in manifest.json background.js popup.html popup.js LICENSE core channels icons; do
+for item in manifest.json background.js popup.html popup.js LICENSE core channels icons _locales; do
   cp -R "$ROOT_DIR/$item" "$STAGE_DIR/$item"
   cp -R "$ROOT_DIR/$item" "$FIREFOX_STAGE_DIR/$item"
 done
@@ -74,7 +79,7 @@ for dir in "$STAGE_DIR" "$FIREFOX_STAGE_DIR"; do
     exit 1
   fi
 
-  if grep -rnE 'AIza[0-9A-Za-z_-]{20,}' "$dir"; then
+  if grep -rqE 'AIza[0-9A-Za-z_-]{20,}' "$dir"; then
     echo "ERROR: API key literal detected in staged build!" >&2
     exit 1
   fi

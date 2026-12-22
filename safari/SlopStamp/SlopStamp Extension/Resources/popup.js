@@ -12,6 +12,26 @@ import {
   normalizeSettings
 } from './core/decision-api.js';
 
+const { t, setLanguage, errorText } = globalThis.SlopI18n;
+const language = document.getElementById('language');
+
+function localize() {
+  document.documentElement.lang = setLanguage(language.value);
+  language.setAttribute('aria-label', t('language'));
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-title]').forEach(el => { el.title = t(el.dataset.title); });
+  document.querySelectorAll('[data-placeholder]').forEach(el => { el.placeholder = t(el.dataset.placeholder); });
+}
+
+language.addEventListener('change', async () => {
+  readInputsIntoSettings();
+  localize();
+  syncFormFromSettings();
+  updateStats(lastStats || {});
+  setStatus('');
+  await chrome.storage.local.set({ uiLanguage: language.value });
+});
+
 const els = {
   enabled: document.getElementById('enabled'),
   localModeBadge: document.getElementById('localModeBadge'),
@@ -90,30 +110,30 @@ function updateStats(stats = {}, quota = lastQuota, lastCall = lastCallState) {
   const rl = Number(today.rateLimits ?? 0);
   els.statRateLimits.textContent = String(rl);
   els.statRateLimits.className = rl > 0 ? 'stat-num red' : 'stat-num';
-  els.todayTokenTag.textContent = `今日 ${formatTokenCount(today.inputTokens)} tok`;
+  els.todayTokenTag.textContent = t('today', formatTokenCount(today.inputTokens));
 
   const remainingMs = Number(quota?.rateLimitRemainingMs ?? 0);
   const errKind = quota?.lastErrorKind || lastCall?.errorKind;
   if (!hasActiveApiKey(currentSettings)) {
-    els.quotaStatus.textContent = '本地基础模式运行中（免 Key 已拦截广告/带货）· 填上方免费 Key 解锁 AI 识别';
+    els.quotaStatus.textContent = t('localStatus');
     els.quotaStatus.className = 'quota-status ok';
   } else if (errKind === 'quota_exhausted') {
-    els.quotaStatus.textContent = '每日/账户配额已达上限：请点下方查看平台用量与额度';
+    els.quotaStatus.textContent = t('exhausted');
     els.quotaStatus.className = 'quota-status err';
   } else if (remainingMs > 0) {
-    els.quotaStatus.textContent = `触发频控 (429)，已自动冷却排队，约 ${Math.ceil(remainingMs / 1000)}s 后继续`;
+    els.quotaStatus.textContent = t('wait', Math.ceil(remainingMs / 1000));
     els.quotaStatus.className = 'quota-status warn';
   } else if (errKind === 'auth_error') {
-    els.quotaStatus.textContent = 'API Key 鉴权失败 (401/403)，请检查上方 Key 是否有效';
+    els.quotaStatus.textContent = t('auth');
     els.quotaStatus.className = 'quota-status err';
   } else if (lastCall && !lastCall.ok && lastCall.error) {
-    els.quotaStatus.textContent = `最近请求异常 (${errKind || 'error'})：${lastCall.error.slice(0, 70)}`;
+    els.quotaStatus.textContent = t('failed', errorText(lastCall.error));
     els.quotaStatus.className = 'quota-status warn';
   } else if ((today.requests ?? 0) > 0) {
-    els.quotaStatus.textContent = '状态正常 · 并发≤2 / 视口防抖 / 文本先行省流';
+    els.quotaStatus.textContent = t('normal');
     els.quotaStatus.className = 'quota-status ok';
   } else {
-    els.quotaStatus.textContent = '状态正常 · 已启用全局并发与 429 自动排队保护';
+    els.quotaStatus.textContent = t('protected');
     els.quotaStatus.className = 'quota-status ok';
   }
 
@@ -122,14 +142,14 @@ function updateStats(stats = {}, quota = lastQuota, lastCall = lastCallState) {
   if (!showAllChannels && activeChannelId && getChannel(activeChannelId)) {
     const ch = visible[0];
     const c = byCh[ch.id] || { scanned: 0, flagged: 0 };
-    els.channelStats.textContent = `${ch.shortName} 盖章/判别：${c.flagged}/${c.scanned}`;
+    els.channelStats.textContent = t('stats', t(ch.id + 'Short'), c.flagged, c.scanned);
     return;
   }
   const parts = visible.map(ch => {
     const c = byCh[ch.id] || { scanned: 0, flagged: 0 };
-    return `${ch.shortName}: ${c.flagged}/${c.scanned}`;
+    return `${t(ch.id + 'Short')}: ${c.flagged}/${c.scanned}`;
   });
-  els.channelStats.textContent = `分渠道盖章/判别：${parts.join(' · ')}`;
+  els.channelStats.textContent = t('bySite', parts.join(' · '));
 }
 
 function syncLocalModeBadge() {
@@ -152,55 +172,55 @@ function syncProviderUI() {
       : OPENAI_DEFAULT_PRESET;
     const preset = OPENAI_PRESETS[presetId];
     if (els.openaiPreset) els.openaiPreset.value = presetId;
-    els.keyLabel.textContent = presetId === 'custom' ? 'API Key / Bearer Token' : `${preset.name.split('（')[0]} API Key`;
+    els.keyLabel.textContent = presetId === 'custom' ? 'API Key / Bearer Token' : `${t(presetId).split(/[（(]/)[0].trim()} API Key`;
     if (preset.keyUrl) {
       els.keyHelpLink.hidden = false;
-      els.keyHelpLink.textContent = '免费领 Key ↗';
+      els.keyHelpLink.textContent = t('freeKey');
       els.keyHelpLink.href = preset.keyUrl;
     } else {
       els.keyHelpLink.hidden = true;
     }
     if (els.keyTip) {
-      els.keyTip.textContent = '国内免翻墙直连：不填 Key 也能拦截广告/带货；填免费 Key 解锁 AI 识别软广与标题党。';
+      els.keyTip.textContent = t('openHint');
     }
-    els.apiKey.placeholder = preset.keyPlaceholder || 'sk-...';
+    els.apiKey.placeholder = presetId === 'custom' ? t('customPlaceholder') : presetId === 'zhipu' ? t('placeholder') : preset.keyPlaceholder;
     els.apiKey.value = currentSettings.apiKeyOpenai || '';
     els.modelName.value = currentSettings.modelOpenai || preset.model;
     if (els.endpointUrl) els.endpointUrl.value = currentSettings.endpointOpenai || preset.endpoint;
-    els.costHint.textContent = preset.costHint;
-    els.usageLink.textContent = preset.usageUrl ? '平台用量 ↗' : 'GitHub 帮助 ↗';
+    els.costHint.textContent = t(presetId + 'Cost');
+    els.usageLink.textContent = preset.usageUrl ? t('platform') : t('help');
     els.usageLink.href = preset.usageUrl || 'https://github.com/Popcornnnnnnnn/ai-slop';
-    els.billingLink.textContent = preset.billingUrl ? '管理 Key ↗' : '隐私说明 ↗';
+    els.billingLink.textContent = preset.billingUrl ? t('manage') : t('privacy');
     els.billingLink.href = preset.billingUrl || 'https://github.com/Popcornnnnnnnn/ai-slop/blob/main/PRIVACY.md';
   } else if (provider === 'gemini') {
     els.keyLabel.textContent = 'Google AI Studio API Key';
     els.keyHelpLink.hidden = false;
-    els.keyHelpLink.textContent = '创建/复制 Key ↗';
+    els.keyHelpLink.textContent = t('create');
     els.keyHelpLink.href = 'https://aistudio.google.com/apikey';
     if (els.keyTip) {
-      els.keyTip.textContent = '海外 / 科学上网推荐：支持多模态封面联判，决策概率精准。';
+      els.keyTip.textContent = t('geminiHint');
     }
     els.apiKey.placeholder = 'AIza...';
     els.apiKey.value = currentSettings.apiKeyGemini || '';
     els.modelName.value = currentSettings.modelGemini || 'gemini-decision-1';
-    els.costHint.textContent = '免费层可用 / 输出 $0';
-    els.usageLink.textContent = 'AI Studio 用量 ↗';
+    els.costHint.textContent = t('free');
+    els.usageLink.textContent = t('aiUsage');
     els.usageLink.href = 'https://aistudio.google.com/usage';
-    els.billingLink.textContent = '账单 / Credits ↗';
+    els.billingLink.textContent = t('billing');
     els.billingLink.href = 'https://aistudio.google.com/billing';
   } else {
     els.keyLabel.textContent = 'TypeSafe Jev API Key';
     els.keyHelpLink.hidden = false;
-    els.keyHelpLink.textContent = '获取 Key ↗';
+    els.keyHelpLink.textContent = t('getKey');
     els.keyHelpLink.href = 'https://console.typesafe.ai/keys';
     if (els.keyTip) {
-      els.keyTip.textContent = 'TypeSafe SystemOne 决策接口，填入 Key 后仅存本地浏览器。';
+      els.keyTip.textContent = t('jevHint');
     }
     els.apiKey.placeholder = 'ts_...';
     els.apiKey.value = currentSettings.apiKeyJev || '';
     els.modelName.value = currentSettings.modelJev || 'jev-latest';
     els.costHint.textContent = 'api.typesafe.ai';
-    els.usageLink.textContent = 'TypeSafe 控制台 ↗';
+    els.usageLink.textContent = t('console');
     els.usageLink.href = 'https://console.typesafe.ai/';
     els.billingLink.textContent = 'TypeSafe Keys ↗';
     els.billingLink.href = 'https://console.typesafe.ai/keys';
@@ -214,19 +234,19 @@ function renderChannelsUI() {
   const activeChannel = activeChannelId ? getChannel(activeChannelId) : null;
 
   if (activeChannel && !showAllChannels) {
-    els.channelSectionTitle.textContent = `当前站点设置（${visible[0].shortName}）`;
+    els.channelSectionTitle.textContent = t('current', t(visible[0].id + 'Short'));
     els.channelCountTag.hidden = true;
     els.toggleAllChannelsBtn.hidden = false;
-    els.toggleAllChannelsBtn.textContent = `全部平台 (${all.length})`;
+    els.toggleAllChannelsBtn.textContent = t('all', all.length);
   } else if (activeChannel) {
-    els.channelSectionTitle.textContent = '已接入渠道（共享同一份 Key）';
+    els.channelSectionTitle.textContent = t('sites');
     els.channelCountTag.hidden = true;
     els.toggleAllChannelsBtn.hidden = false;
-    els.toggleAllChannelsBtn.textContent = `仅看${activeChannel.shortName}`;
+    els.toggleAllChannelsBtn.textContent = t('only', t(activeChannel.id + 'Short'));
   } else {
-    els.channelSectionTitle.textContent = '已接入渠道（共享同一份 Key）';
+    els.channelSectionTitle.textContent = t('sites');
     els.channelCountTag.hidden = false;
-    els.channelCountTag.textContent = `${all.length} 个平台`;
+    els.channelCountTag.textContent = t('count', all.length);
     els.toggleAllChannelsBtn.hidden = true;
   }
 
@@ -246,12 +266,12 @@ function renderChannelsUI() {
     nameWrap.className = 'channel-name-wrap';
     const nameEl = document.createElement('span');
     nameEl.className = 'channel-name';
-    nameEl.textContent = ch.name;
+    nameEl.textContent = t(ch.id);
     nameWrap.appendChild(nameEl);
     if (ch.id === activeChannelId) {
       const tag = document.createElement('span');
       tag.className = 'cur-tag';
-      tag.textContent = '当前站点';
+      tag.textContent = t('active');
       nameWrap.appendChild(tag);
     }
 
@@ -263,7 +283,7 @@ function renderChannelsUI() {
     swInput.addEventListener('change', async () => {
       currentSettings.channels[ch.id].enabled = swInput.checked;
       card.classList.toggle('disabled', !swInput.checked);
-      await saveSettings(`${ch.shortName} 已${swInput.checked ? '开启' : '暂停'}`);
+      await saveSettings(t('state', t(ch.id + 'Short'), swInput.checked ? t('on') : t('off')));
     });
     const swSlider = document.createElement('span');
     swSlider.className = 'slider-toggle';
@@ -285,10 +305,10 @@ function renderChannelsUI() {
         cb.checked = cfg[opt.key] !== undefined ? Boolean(cfg[opt.key]) : Boolean(opt.default);
         cb.addEventListener('change', async () => {
           currentSettings.channels[ch.id][opt.key] = cb.checked;
-          await saveSettings(`${ch.shortName} 选项已更新`);
+          await saveSettings(t('updated', t(ch.id + 'Short')));
         });
         lbl.appendChild(cb);
-        lbl.appendChild(document.createTextNode(opt.label));
+        lbl.appendChild(document.createTextNode(t(ch.id + '_' + opt.key)));
         optsBox.appendChild(lbl);
       }
       card.appendChild(optsBox);
@@ -350,7 +370,7 @@ async function ensureCustomEndpointPermission(endpointUrl) {
   }
 }
 
-async function saveSettings(note = '已保存，页面立即生效') {
+async function saveSettings(note = t('saved')) {
   readInputsIntoSettings();
   if (currentSettings.provider === 'openai' && currentSettings.apiKeyOpenai) {
     await ensureCustomEndpointPermission(currentSettings.endpointOpenai);
@@ -365,7 +385,7 @@ async function saveSettings(note = '已保存，页面立即生效') {
     if (lastStats) updateStats(lastStats, lastQuota, lastCallState);
     if (note) setStatus(note, 'ok');
   } else {
-    setStatus(`保存失败: ${resp?.error || 'unknown'}`, 'err');
+    setStatus(t('saveFailed', errorText(resp?.error)), 'err');
   }
 }
 
@@ -388,7 +408,7 @@ if (els.openaiPreset) {
     currentSettings.modelOpenai = preset.model;
     currentSettings.endpointOpenai = preset.endpoint;
     syncProviderUI();
-    setStatus(`已切换预设：${preset.name.split('（')[0]}`);
+    setStatus(t('switched', t(presetId).split(/[（(]/)[0].trim()));
   });
 }
 
@@ -396,17 +416,17 @@ els.styleBtns.forEach(btn => {
   btn.addEventListener('click', async () => {
     currentSettings.overlayStyle = btn.dataset.style || 'red-x';
     els.styleBtns.forEach(b => b.classList.toggle('active', b === btn));
-    await saveSettings('显示样式已切换');
+    await saveSettings(t('styleChanged'));
   });
 });
 
 els.threshold.addEventListener('input', () => {
   els.thresholdVal.textContent = `${els.threshold.value}%`;
 });
-els.threshold.addEventListener('change', () => saveSettings('阈值已更新'));
+els.threshold.addEventListener('change', () => saveSettings(t('thresholdChanged')));
 
 [els.enabled, els.hideHumanBadge, els.showMeter, els.stampSound, els.privacyBlur].forEach(el => {
-  el.addEventListener('change', () => saveSettings('设置已更新'));
+  el.addEventListener('change', () => saveSettings(t('settingsChanged')));
 });
 
 els.saveBtn.addEventListener('click', () => saveSettings());
@@ -417,7 +437,7 @@ els.pingBtn.addEventListener('click', async () => {
     await ensureCustomEndpointPermission(currentSettings.endpointOpenai);
   }
   els.pingBtn.disabled = true;
-  setStatus(currentSettings.provider === 'openai' ? '正在测试国内直连接口…' : '正在连接 Decisions API…');
+  setStatus(currentSettings.provider === 'openai' ? t('testing') : t('connecting'));
   try {
     const res = await chrome.runtime.sendMessage({
       type: 'PING_PROVIDER',
@@ -426,11 +446,11 @@ els.pingBtn.addEventListener('click', async () => {
     if (res?.ok) {
       await saveSettings('');
       setStatus(
-        `连接成功 (${res.latencyMs}ms · ${res.model} · 输入 ${res.inputTokens} tok · 输出 ${res.outputTokens})`,
+        t('success', res.latencyMs, res.model, res.inputTokens, res.outputTokens),
         'ok'
       );
     } else {
-      setStatus(`连接失败: ${res?.error || '请检查 API Key'}`, 'err');
+      setStatus(t('connectionFailed', res?.error ? errorText(res.error) : t('checkKey')), 'err');
     }
   } finally {
     els.pingBtn.disabled = false;
@@ -441,7 +461,7 @@ els.clearCacheBtn.addEventListener('click', async () => {
   const resp = await chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' });
   if (resp?.ok) {
     updateStats(resp.stats, resp.quota, null);
-    setStatus('已清空本地缓存与统计', 'ok');
+    setStatus(t('cleared'), 'ok');
   }
 });
 
@@ -483,17 +503,19 @@ if (els.grantPermBtn) {
       const ok = await chrome.permissions.request({ origins });
       if (ok) {
         els.permBanner.hidden = true;
-        setStatus('站点访问权限已授予，刷新页面即可生效', 'ok');
+        setStatus(t('granted'), 'ok');
       } else {
-        setStatus('未授予站点访问权限，请在浏览器扩展设置中开启', 'err');
+        setStatus(t('denied'), 'err');
       }
     } catch (err) {
-      setStatus(`权限请求失败: ${err?.message || err}`, 'err');
+      setStatus(t('permissionFailed', errorText(err?.message || err)), 'err');
     }
   });
 }
 
 (async () => {
+  language.value = (await chrome.storage.local.get('uiLanguage')).uiLanguage || 'auto';
+  localize();
   await checkHostPermissions();
   try {
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -507,9 +529,9 @@ if (els.grantPermBtn) {
     updateStats(resp.stats, resp.quota, resp.lastCall);
     if (resp.lastCall && !els.pingStatus.textContent.trim()) {
       if (resp.lastCall.ok) {
-        setStatus(`最近请求: ${resp.lastCall.latencyMs}ms · ${resp.lastCall.inputTokens} tok`, 'ok');
+        setStatus(t('last', resp.lastCall.latencyMs, resp.lastCall.inputTokens), 'ok');
       } else if (resp.lastCall.error) {
-        setStatus(`最近报错: ${resp.lastCall.error}`, 'err');
+        setStatus(t('lastError', errorText(resp.lastCall.error)), 'err');
       }
     }
   }

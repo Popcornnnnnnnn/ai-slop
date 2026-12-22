@@ -21,21 +21,11 @@
   const DEEP_CHECK_QUEUE_MAX = 8;
   const DEEP_CHECK_PAUSE_MS = 10 * 60 * 1000;
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const REASON_LABELS = Object.freeze({
-    ad: '软广',
-    official_ad: '广告',
-    goods_ad: '带货',
-    clickbait: '标题党',
-    slop_gen: '洗稿',
-    fluff: '水评',
-    shill: '托儿',
-    spam: '引流',
-    clean: '干净',
-    human: '干净',
-    likely_ai: '偏水',
-    ai_slop: 'SLOP',
-    borderline: '偏水'
-  });
+  const { t, setLanguage, errorText } = globalThis.SlopI18n;
+  const REASON_LABELS = new Set([
+    'ad', 'official_ad', 'goods_ad', 'clickbait', 'slop_gen', 'fluff', 'shill',
+    'spam', 'clean', 'human', 'likely_ai', 'ai_slop', 'borderline'
+  ]);
   const SLOP_REASON_KEYS = new Set([
     'ad',
     'official_ad',
@@ -46,7 +36,7 @@
     'shill',
     'spam'
   ]);
-  const getSlopTag = category => (SLOP_REASON_KEYS.has(category) ? REASON_LABELS[category] : '');
+  const getSlopTag = category => (SLOP_REASON_KEYS.has(category) ? t(category) : '');
   const registeredChannels = new Set();
 
   function registerChannel(adapter) {
@@ -389,10 +379,10 @@
       }
       meter.className = `aislop-meter ${levelClass}`;
       if (localOnlyMode) {
-        meter.querySelector('.aislop-meter-label').textContent = `本地拦截 ${flagged} 条`;
-        meter.querySelector('.aislop-meter-count').textContent = '免Key模式';
+        meter.querySelector('.aislop-meter-label').textContent = t('blocked', flagged);
+        meter.querySelector('.aislop-meter-count').textContent = t('noKey');
       } else {
-        meter.querySelector('.aislop-meter-label').textContent = `SLOP 浓度 ${ratio}%`;
+        meter.querySelector('.aislop-meter-label').textContent = t('ratio', ratio);
         meter.querySelector('.aislop-meter-count').textContent = `${flagged}/${total}`;
       }
     }
@@ -435,9 +425,11 @@
 
       const mainText = document.createElementNS(SVG_NS, 'text');
       mainText.setAttribute('x', '173');
-      mainText.setAttribute('y', subLabel ? '92' : '106');
+      // Leave room for the second line, including a three-digit score.
+      const longLabel = /^[A-Z]{7,}/.test(subLabel);
+      mainText.setAttribute('y', longLabel ? '85' : subLabel ? '92' : '106');
       mainText.setAttribute('text-anchor', 'middle');
-      mainText.setAttribute('font-size', subLabel ? '76' : '86');
+      mainText.setAttribute('font-size', longLabel ? '68' : subLabel ? '76' : '86');
       mainText.setAttribute('font-weight', '900');
       mainText.setAttribute('letter-spacing', '8');
       mainText.setAttribute('fill', '#ef4444');
@@ -453,7 +445,7 @@
         subText.setAttribute('text-anchor', 'middle');
         subText.setAttribute('font-size', '18');
         subText.setAttribute('font-weight', '800');
-        subText.setAttribute('letter-spacing', '3');
+        subText.setAttribute('letter-spacing', longLabel ? '1' : '3');
         subText.setAttribute('fill', '#ef4444');
         subText.setAttribute('fill-opacity', '0.66');
         subText.setAttribute('font-family', "-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif");
@@ -484,7 +476,7 @@
         applyHostClasses(el, itemKind, false);
         const pill = document.createElement('div');
         pill.className = 'aislop-pill is-pending';
-        pill.textContent = '判别中…';
+        pill.textContent = t('checking');
         el.appendChild(pill);
         el.dataset.aislopRenderKey = renderKey;
         return;
@@ -495,8 +487,8 @@
         const pill = document.createElement('button');
         pill.type = 'button';
         pill.className = 'aislop-pill is-error';
-        pill.title = `判别失败: ${verdict.error}（点击重试）`;
-        pill.textContent = '重试';
+        pill.title = t('retryHint', errorText(verdict.error));
+        pill.textContent = t('retry');
         const stop = e => {
           e.preventDefault();
           e.stopPropagation();
@@ -528,14 +520,14 @@
       const pill = document.createElement('div');
       const providerTag =
         verdict.provider === 'local-rule'
-          ? '本地基础规则'
+          ? t('rules')
           : (verdict.provider === 'openai'
-              ? `国内直连 AI (${verdict.model || 'OpenAI 兼容'})`
+              ? t('ai', verdict.model || t('openai'))
               : (verdict.provider === 'jev' ? 'Jev' : 'Gemini Decision 1'));
-      const recheckSuffix = verdict.rechecking ? ' · 复判中' : '';
+      const recheckSuffix = verdict.rechecking ? t('rechecking') : '';
       const slopTag = getSlopTag(verdict.category);
-      const reasonDisplay = REASON_LABELS[verdict.category] || (isSlop ? 'SLOP' : isSuspect ? '偏水' : '干净');
-      pill.title = `${providerTag} · SLOP 浓度 ${pct}%（类型: ${reasonDisplay}）${verdict.deepChecked ? ' · 已复判' : ''}`;
+      const reasonDisplay = REASON_LABELS.has(verdict.category) ? t(verdict.category) : (isSlop ? 'SLOP' : isSuspect ? t('borderline') : t('clean'));
+      pill.title = t('tooltip', providerTag, pct, reasonDisplay, verdict.deepChecked ? t('checked') : '');
 
       if (isSlop) {
         pill.className = 'aislop-pill is-ai';
@@ -571,7 +563,7 @@
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'aislop-reveal-btn';
-          btn.textContent = revealedIds.has(id) ? '盖回' : '掀开';
+          btn.textContent = revealedIds.has(id) ? t('cover') : t('peek');
           const stop = e => {
             e.preventDefault();
             e.stopPropagation();
@@ -582,11 +574,11 @@
             if (revealedIds.has(id)) {
               revealedIds.delete(id);
               el.classList.remove('aislop-revealed');
-              btn.textContent = '掀开';
+              btn.textContent = t('peek');
             } else {
               revealedIds.add(id);
               el.classList.add('aislop-revealed');
-              btn.textContent = '盖回';
+              btn.textContent = t('cover');
             }
             el.dataset.aislopRenderKey = makeRenderKey(id, itemKind, verdict);
           });
@@ -594,10 +586,10 @@
         }
       } else if (isSuspect) {
         pill.className = 'aislop-pill is-suspect';
-        pill.textContent = slopTag ? `偏水 · ${slopTag} ${pct}%${recheckSuffix}` : `偏水 ${pct}%${recheckSuffix}`;
+        pill.textContent = slopTag ? t('suspectTag', slopTag, pct, recheckSuffix) : t('suspect', pct, recheckSuffix);
       } else {
         pill.className = 'aislop-pill is-human';
-        pill.textContent = `干净 ${pct}%${recheckSuffix}`;
+        pill.textContent = t('cleanScore', pct, recheckSuffix);
       }
 
       el.appendChild(pill);
@@ -733,7 +725,7 @@
 
       if (!hasConfiguredApiKey(settings)) {
         cancelDwell(item.id);
-        showNotice('SlopStamp 本地基础模式已开启（免 Key 拦截广告/带货）；点击插件图标填免费国内 Key 可解锁 AI 识别软广与标题党。');
+        showNotice(t('localNotice'));
         return;
       }
 
@@ -900,7 +892,7 @@
 
         if (!resp || !resp.ok) {
           if (resp?.error === 'missing_api_key') {
-            showNotice('SlopStamp 本地基础模式已开启（免 Key 拦截广告/带货）；点击插件图标填免费国内 Key 可解锁 AI 识别软广与标题党。');
+            showNotice(t('localNotice'));
             clearBatch();
             return;
           }
@@ -908,7 +900,7 @@
             const waitMs = Math.min(30000, Math.max(4000, Number(resp?.retryAfterMs) || 8000));
             queuePausedUntil = Math.max(queuePausedUntil, Date.now() + waitMs);
             noticeDismissed = false;
-            showNotice(`SlopStamp：触发 API 频控 (429)，已自动降速排队，${Math.ceil(waitMs / 1000)} 秒后继续（并非额度用完）`);
+            showNotice(t('cooldown', Math.ceil(waitMs / 1000)));
             requeueForCooldown(resp.results || {}, resp.error);
             updatePageMeter();
             return;
@@ -916,7 +908,7 @@
           if (resp?.errorKind === 'quota_exhausted') {
             queuePausedUntil = Math.max(queuePausedUntil, Date.now() + 60000);
             noticeDismissed = false;
-            showNotice('SlopStamp：API 今日额度或账单配额已达上限，请点击插件图标查看 AI Studio 用量与账单。');
+            showNotice(t('quota'));
             markBatchError(resp?.error || 'quota_exhausted');
             return;
           }
@@ -945,7 +937,7 @@
           queuedMap.clear();
           deepQueue.clear();
           clearBatch();
-          showNotice('SlopStamp 已更新，请刷新当前网页生效');
+          showNotice(t('reload'));
           return;
         }
         if (/429|rate[\s_-]*limit|RESOURCE_EXHAUSTED/i.test(msg)) {
@@ -1084,7 +1076,7 @@
                 deepQueue.clear();
                 noticeDismissed = false;
                 showNotice(
-                  'SlopStamp：检测到站点限流/验证，已暂停灰区正文复判 10 分钟（继续仅用封面+标题判定）'
+                  t('paused')
                 );
                 break;
               }
@@ -1186,6 +1178,7 @@
     async function start() {
       cleanupStaleDom();
       try {
+        setLanguage((await chrome.storage.local.get('uiLanguage')).uiLanguage);
         const resp = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
         if (resp?.ok && resp.settings) {
           settings = resp.settings;
@@ -1242,6 +1235,12 @@
 
       chrome.storage.onChanged.addListener((changes, areaName) => {
         if (areaName !== 'local') return;
+        if (changes.uiLanguage) {
+          setLanguage(changes.uiLanguage.newValue);
+          hideNotice();
+          getAllElements().forEach(el => { delete el.dataset.aislopRenderKey; });
+          reRenderAllVisible();
+        }
         if (changes.aislop_settings?.newValue) {
           const prev = settings;
           settings = changes.aislop_settings.newValue;

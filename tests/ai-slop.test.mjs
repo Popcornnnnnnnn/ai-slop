@@ -1,3 +1,4 @@
+import '../core/i18n.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -131,7 +132,7 @@ test('channel registry resolves hosts and defaults accurately', () => {
 test('manifest.json matches every registered channel, adapter files exist, and icons are valid PNGs', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'manifest.json'), 'utf8'));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.name, 'SlopStamp');
+  assert.equal(manifest.name, '__MSG_name__');
   assert.equal(manifest.short_name, 'SlopStamp');
   assert.ok(manifest.description && manifest.description.length <= 132);
   assert.equal(manifest.background.type, 'module');
@@ -145,7 +146,7 @@ test('manifest.json matches every registered channel, adapter files exist, and i
     assert.ok(fs.existsSync(path.join(ROOT_DIR, adapterRel)), `missing adapter ${adapterRel}`);
     const cs = manifest.content_scripts.find(entry => entry.js.includes(adapterRel));
     assert.ok(cs, `missing manifest content_scripts entry for ${ch.id}`);
-    assert.deepEqual(cs.js, ['core/overlay-engine.js', adapterRel]);
+    assert.deepEqual(cs.js, ['core/i18n.js', 'core/overlay-engine.js', adapterRel]);
     assert.deepEqual(cs.css, ['core/overlay.css']);
     for (const host of ch.hosts) {
       assert.ok(
@@ -466,7 +467,8 @@ test('mergeLocalDefaults hydrates empty keys without overwriting existing user k
   const engineSrc = fs.readFileSync(path.join(ROOT_DIR, 'core/overlay-engine.js'), 'utf8');
   assert.match(engineSrc, /timeout_watchdog/);
   assert.match(engineSrc, /context invalidated/);
-  assert.match(engineSrc, /SlopStamp 已更新，请刷新当前网页生效/);
+  assert.match(engineSrc, /showNotice\(t\('reload'\)/);
+  assert.equal(messages.zh.reload, 'SlopStamp 已更新，请刷新当前网页生效');
   assert.match(engineSrc, /getComputedStyle\(el\)\.position === 'static'/);
   assert.match(engineSrc, /adapter\.selector\s*\.split\(','\)/);
   assert.match(engineSrc, /visibilitychange/);
@@ -851,8 +853,8 @@ test('classifyApiError, background pacing/telemetry, 429 auto-requeue, and popup
   assert.match(engineSrc, /cancelDwell/);
   assert.match(engineSrc, /REASON_LABELS/);
   assert.match(engineSrc, /textFirstFeed/);
-  assert.match(engineSrc, /干净 \$\{pct\}%/);
-  assert.match(engineSrc, /偏水/);
+  assert.equal(messages.zh.cleanScore, '干净 {0}%{1}');
+  assert.equal(messages.zh.borderline, '偏水');
   assert.ok(!/真人 \$\{pct\}%/.test(engineSrc));
   assert.match(engineSrc, /rate_limited/);
   assert.match(engineSrc, /quota_exhausted/);
@@ -863,7 +865,8 @@ test('classifyApiError, background pacing/telemetry, 429 auto-requeue, and popup
   assert.match(biliSrc2, /textFirstFeed:\s*true/);
 
   const popupHtml = fs.readFileSync(path.join(ROOT_DIR, 'popup.html'), 'utf8');
-  assert.match(popupHtml, /干净低分内容不显示绿色角标/);
+  assert.match(popupHtml, /data-i18n="hide"/);
+  assert.equal(messages.zh.hide, '干净低分内容不显示绿色角标');
   assert.ok(!/真人低分/.test(popupHtml));
   assert.match(popupHtml, /id="statRpm"/);
   assert.match(popupHtml, /id="statTodayReq"/);
@@ -970,7 +973,7 @@ test('OpenAI-compatible domestic presets, batch JSON parsing, markdown-fence & r
 
 test('zero-key local rules catch X promoted posts, Xiaohongshu ads/spam, and manifest domestic permissions stay valid', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'manifest.json'), 'utf8'));
-  assert.equal(manifest.version, '0.5.0');
+  assert.equal(manifest.version, '0.5.1');
   assert.ok(manifest.description.length <= 112);
   for (const origin of [
     'https://open.bigmodel.cn/*',
@@ -1053,4 +1056,34 @@ test('zero-key local rules catch X promoted posts, Xiaohongshu ads/spam, and man
   const promotedItem = xAdapter.extractItem(fakePromotedTweet, { mode: 'feed' }, { scanFeed: true });
   assert.equal(promotedItem.localVerdict.category, 'official_ad');
   assert.equal(promotedItem.localVerdict.provider, 'local-rule');
+});
+
+const { messages, resolveLanguage } = globalThis.SlopI18n;
+
+test('language follows browser UI unless explicitly overridden', () => {
+  for (const locale of ['zh', 'zh-CN', 'zh-Hant-TW', 'ZH_hk']) {
+    assert.equal(resolveLanguage('auto', locale), 'zh');
+    assert.equal(resolveLanguage('en', locale), 'en');
+  }
+  for (const locale of ['en-US', 'fr', undefined]) {
+    assert.equal(resolveLanguage(undefined, locale), 'en');
+    assert.equal(resolveLanguage('zh', locale), 'zh');
+  }
+});
+
+test('popup and overlay languages have matching keys and placeholders', () => {
+  assert.deepEqual(Object.keys(messages.en).sort(), Object.keys(messages.zh).sort());
+  for (const [key, value] of Object.entries(messages.en)) {
+    assert.doesNotMatch(value, /\p{Script=Han}/u);
+    const fields = text => (text.match(/\{\d+\}/g) || []).sort();
+    assert.deepEqual(fields(value), fields(messages.zh[key]), key);
+  }
+  for (const channel of listChannels()) {
+    for (const option of channel.options) assert.ok(messages.en[channel.id + '_' + option.key]);
+  }
+  for (const locale of ['en', 'zh_CN', 'zh_TW']) {
+    const store = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, '_locales', locale, 'messages.json')));
+    assert.equal(store.name.message, 'SlopStamp');
+    assert.ok(store.description.message.length <= 112 && store.title.message);
+  }
 });

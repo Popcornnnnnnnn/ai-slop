@@ -63,6 +63,7 @@
           "name": "Resources",
           "children": [
             { "path": "Resources/popup.js", "target-membership": [ "SlopStamp Extension/resources" ] },
+            { "path": "Resources/_locales", "target-membership": [ "SlopStamp Extension/resources" ] },
             { "path": "Resources/core", "target-membership": [ "SlopStamp Extension/resources" ] },
             { "path": "Resources/LICENSE", "target-membership": [ "SlopStamp Extension/resources" ] },
             { "path": "Resources/background.js", "target-membership": [ "SlopStamp Extension/resources" ] },
@@ -126,7 +127,7 @@
           "$(inherited)",
           "@executable_path/../Frameworks",
         ],
-        "MARKETING_VERSION": "0.4.4",
+        "MARKETING_VERSION": "0.5.1",
         "OTHER_LDFLAGS": [
           "-framework",
           "SafariServices",
@@ -170,7 +171,7 @@
           "@executable_path/../../../../Frameworks",
         ],
         "MACOSX_DEPLOYMENT_TARGET": "13.0",
-        "MARKETING_VERSION": "0.4.4",
+        "MARKETING_VERSION": "0.5.1",
         "OTHER_LDFLAGS": [
           "-framework",
           "SafariServices",

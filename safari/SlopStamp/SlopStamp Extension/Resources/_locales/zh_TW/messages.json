@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "SlopStamp"
+  },
+  "title": {
+    "message": "SlopStamp 设置"
+  },
+  "description": {
+    "message": "使用本地规则或 AI 在小红书、B站和 X 标记广告、标题党与低质内容。"
+  }
+}
