@@ -1,3 +1,4 @@
+import './core/i18n.js';
 import { getChannel, listChannels } from './core/channel-registry.js';
 import {
   DEFAULT_SETTINGS,
@@ -311,14 +312,16 @@ async function ensureLoaded() {
   if (loaded) return;
   if (loadPromise) return loadPromise;
   loadPromise = (async () => {
-    const data = await chrome.storage.local.get([SETTINGS_KEY, CACHE_KEY, STATS_KEY]);
-    const localCfg = await loadLocalConfig();
-    const { settings: hydrated, changed } = mergeLocalDefaults(
-      data[SETTINGS_KEY] || DEFAULT_SETTINGS,
-      localCfg
-    );
-    cachedSettings = hydrated;
-    if (changed) {
+    const data = await chrome.storage.local.get([SETTINGS_KEY, CACHE_KEY, STATS_KEY, 'uiLanguage']);
+    // Older local-only installs may have scanned posts without ever saving settings.
+    if (data[SETTINGS_KEY] || data[CACHE_KEY] || data[STATS_KEY]) {
+      cachedSettings = normalizeSettings(data[SETTINGS_KEY] || DEFAULT_SETTINGS);
+    } else {
+      const language = globalThis.SlopI18n.resolveLanguage(data.uiLanguage, chrome.i18n.getUILanguage());
+      const provider = language === 'en' ? 'gemini' : DEFAULT_SETTINGS.provider;
+      const initial = { ...DEFAULT_SETTINGS, provider };
+      cachedSettings = mergeLocalDefaults(initial, await loadLocalConfig()).settings;
+      // Persist the first choice once. Later UI language changes are display-only.
       await chrome.storage.local.set({ [SETTINGS_KEY]: cachedSettings });
     }
     verdictCache = new Map();

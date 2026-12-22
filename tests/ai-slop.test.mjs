@@ -1087,3 +1087,66 @@ test('popup and overlay languages have matching keys and placeholders', () => {
     assert.ok(store.description.message.length <= 112 && store.title.message);
   }
 });
+
+// Exercise the same GET_STATE path used by the popup, including worker restarts.
+async function loadPopupSettings(storage, locale) {
+  let listener;
+  const previous = globalThis.chrome;
+  globalThis.chrome = {
+    i18n: { getUILanguage: () => locale },
+    runtime: {
+      getURL: () => 'data:application/json,{}',
+      onInstalled: { addListener() {} },
+      onMessage: { addListener(fn) { listener = fn; } }
+    },
+    storage: { local: {
+      get: async () => structuredClone(storage),
+      set: async values => Object.assign(storage, structuredClone(values))
+    } }
+  };
+  try {
+    await import('../background.js?worker=' + crypto.randomUUID());
+    const result = await new Promise(resolve => listener({ type: 'GET_STATE' }, {}, resolve));
+    assert.equal(result.ok, true, result.error);
+    return result.settings;
+  } finally {
+    if (previous === undefined) delete globalThis.chrome;
+    else globalThis.chrome = previous;
+  }
+}
+
+test('fresh English installs start on Gemini with local rules available', async () => {
+  const settings = await loadPopupSettings({}, 'en-US');
+  assert.equal(settings.provider, 'gemini');
+  assert.equal(hasActiveApiKey(settings), false);
+  assert.equal(settings.enabled, true);
+  assert.equal((await loadPopupSettings({ uiLanguage: 'en' }, 'zh-CN')).provider, 'gemini');
+});
+
+test('fresh Chinese installs start on Zhipu even with an unpacked Gemini key', async () => {
+  const settings = await loadPopupSettings({}, 'zh-TW');
+  assert.equal(settings.provider, 'openai');
+  assert.equal(settings.openaiPreset, 'zhipu');
+  assert.equal(mergeLocalDefaults(settings, { apiKeyGemini: 'test' }).settings.provider, 'openai');
+  assert.equal((await loadPopupSettings({ uiLanguage: 'zh' }, 'en-US')).provider, 'openai');
+});
+
+test('English startup preserves saved settings and legacy local-only installs', async () => {
+  const settings = normalizeSettings({ provider: 'openai', openaiPreset: 'custom',
+    apiKeyOpenai: 'test', apiKeyGemini: 'other', threshold: 81, enabled: false });
+  const storage = { aislop_settings: structuredClone(settings) };
+  assert.deepEqual(await loadPopupSettings(storage, 'en-US'), settings);
+  assert.deepEqual(storage.aislop_settings, settings);
+  assert.equal((await loadPopupSettings({ aislop_stats: {} }, 'en-US')).provider, 'openai');
+  assert.equal((await loadPopupSettings({ aislop_cache: {} }, 'en-US')).provider, 'openai');
+});
+
+test('switching languages preserves the saved provider and keys across restarts', async () => {
+  const saved = normalizeSettings({ provider: 'jev', apiKeyJev: 'test', apiKeyGemini: 'other' });
+  const storage = { aislop_settings: structuredClone(saved) };
+  for (const uiLanguage of ['zh', 'en', 'auto']) {
+    storage.uiLanguage = uiLanguage;
+    assert.deepEqual(await loadPopupSettings(storage, 'en-US'), saved);
+    assert.deepEqual(storage.aislop_settings, saved);
+  }
+});

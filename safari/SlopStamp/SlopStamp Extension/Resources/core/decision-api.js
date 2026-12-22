@@ -183,9 +183,6 @@ export function mergeLocalDefaults(settings, localCfg = {}) {
     merged.apiKeyJev = jevKey;
     changed = true;
   }
-  if (changed && !merged.apiKeyOpenai && merged.provider === 'openai' && merged.apiKeyGemini) {
-    merged.provider = 'gemini';
-  }
   return { settings: merged, changed };
 }
 

@@ -18,15 +18,30 @@ const language = document.getElementById('language');
 function localize() {
   document.documentElement.lang = setLanguage(language.value);
   language.setAttribute('aria-label', t('language'));
+  const english = document.documentElement.lang === 'en';
+  const tabs = document.querySelector('.tabs');
+  const compatible = tabs.querySelector('[data-provider="openai"]');
+  const custom = els.openaiPreset.querySelector('[value="custom"]');
+  if (english) {
+    tabs.append(compatible);
+    els.openaiPreset.prepend(custom);
+  } else {
+    tabs.prepend(compatible);
+    els.openaiPreset.append(custom);
+  }
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll('[data-title]').forEach(el => { el.title = t(el.dataset.title); });
   document.querySelectorAll('[data-placeholder]').forEach(el => { el.placeholder = t(el.dataset.placeholder); });
 }
 
 language.addEventListener('change', async () => {
-  readInputsIntoSettings();
+  // Preserve unsaved edits verbatim while refreshing translated labels.
+  const inputs = [els.apiKey, els.modelName, els.endpointUrl];
+  const values = inputs.map(input => input.value);
   localize();
-  syncFormFromSettings();
+  syncProviderUI();
+  renderChannelsUI();
+  inputs.forEach((input, index) => { input.value = values[index]; });
   updateStats(lastStats || {});
   setStatus('');
   await chrome.storage.local.set({ uiLanguage: language.value });

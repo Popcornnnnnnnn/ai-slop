@@ -404,6 +404,7 @@
   }
   .perm-banner[hidden] { display: none; }
   .perm-text { font-size: 11px; color: var(--fg); line-height: 1.4; }
+  html:lang(en) .row-label [lang="zh-CN"] { display: none; }
   #language { width: auto; padding: 4px; margin: 0 8px 0 auto; font-size: 11px; }
 </style>
 </head>
@@ -446,7 +447,7 @@
     <div class="field-group" id="presetGroup">
       <div class="row-label">
         <span data-i18n="provider"></span>
-        <span style="font-weight:400;color:var(--muted)" data-i18n="direct"></span>
+        <span style="font-weight:400;color:var(--muted)" lang="zh-CN">免翻墙直连</span>
       </div>
       <select id="openaiPreset">
         <option value="zhipu" data-i18n="zhipu"></option>
